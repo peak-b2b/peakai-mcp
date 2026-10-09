@@ -420,11 +420,12 @@ export const TOOLS: ToolDef[] = [
     name: "lead_search",
     title: "Lead search (find people by filters)",
     description:
-      "Find PEOPLE by filters (job titles, seniority, function, companies, locations, industries, company headcount) AND return their contacts in one step. " +
-      "PAID: this charges 0.5 credit per result row. `size` defaults to 10 (= 5 credits). No daily limit. " +
-      "Because it bills, get filters right FIRST (preparation is free): (1) for industry/seniority/function/headcount, call search_filters for exact values; (2) recall recent_searches to reuse targeting; (3) then run lead_search. " +
-      "COST CONTROL: keep size small (default 10). Raise it only when the user wants more, and state the cost first for anything large (e.g. size 50 ≈ 25 credits). check_balance if a search may exceed credits. " +
-      "IF total IS 0: the filters were too tight — broaden and retry. Check `ignored_filters` for filters that didn't apply.",
+      "Find PEOPLE by filters (job titles, seniority, function, companies, locations, industries, company headcount). Returns DISCOVERY rows — name, title, company, location — NOT phone/email. " +
+      "PAID: charges 0.5 credit per returned row. `size` defaults to 10 (= 5 credits). No daily limit. " +
+      "To get CONTACTS, reveal separately afterwards (lead_enrich for one, export_leads for many) — priced per contact. " +
+      "Because discovery bills, get filters right FIRST (preparation is free): (1) for industry/seniority/function/headcount, call search_filters for exact values; (2) recall recent_searches to reuse targeting; (3) then run lead_search. " +
+      "COST CONTROL: keep size small (default 10). Raise only on request, and state the cost first for anything large (e.g. size 50 ≈ 25 credits). check_balance if a search may exceed credits. " +
+      "IF total IS 0: filters too tight — broaden and retry. Check `ignored_filters` for filters that didn't apply.",
     readOnlyHint: false,
     inputSchema: {
       type: "object",
@@ -466,7 +467,7 @@ export const TOOLS: ToolDef[] = [
       const r = await leadSearch(apiBase, jwt, filters, page, search_id, size);
       const sample = (r.leads ?? []).slice(0, SAMPLE_ROWS);
       return {
-        message: `Found ${r.count} of ${r.total}. Charged ~${(r.count * 0.5).toFixed(1)} credits (0.5/row). Verify: ${r.view_url}`,
+        message: `Found ${r.count} of ${r.total} (discovery, no contacts). Charged ~${(r.count * 0.5).toFixed(1)} credits (0.5/row). Reveal contacts separately. Verify: ${r.view_url}`,
         search_id: r.search_id,
         page,
         size,
@@ -481,9 +482,10 @@ export const TOOLS: ToolDef[] = [
         sample,
         note:
           "Beta: only a ~5-row sample is shown — open view_url to confirm before trusting the full set. " +
-          "These rows already include contacts and were billed at 0.5/row. " +
-          "For more, raise `size` or page with the same search_id. " +
-          (r.total > r.count ? "More results available — same search_id, page+1." : ""),
+          "Discovery rows (name/title/company), billed 0.5/row — no contacts yet. " +
+          "Reveal contacts for the wanted leads: lead_enrich(lead_id, types) for one, export_leads(search_id, lead_ids, types) for many. " +
+          "For more rows, raise `size` or page with the same search_id. " +
+          (r.total > r.count ? "More available — same search_id, page+1." : ""),
       };
     },
   },
@@ -584,10 +586,10 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "export_leads",
-    title: "Export searched leads (deliberate, billable)",
+    title: "Reveal contacts for many leads (bulk)",
     description:
-      "Re-pull or pull a LARGER set of searched leads in one call. BILLABLE. On this connector lead_search already returns and bills contacts (0.5/row), so use this mainly to re-export or fetch more rows than a search returned. " +
-      "ONLY call this after the user has explicitly confirmed they want to export, and tell them the count and cost first: export is 0.5 credit/row (min 2) on rows not exported before; re-exporting an already-exported row is free. " +
+      "Reveal phone/email for MANY searched leads at once — the bulk version of lead_enrich, and the efficient way to get contacts after a discovery lead_search. BILLABLE per contact. " +
+      "Pass search_id + the lead_ids to reveal + the `types` wanted. ONLY call after the user confirms they want these contacts, and state the count and cost first (per-contact reveal + 0.5/row export on rows not exported before; already-revealed rows are free). " +
       "TWO MODES via `types`: " +
       "(a) omit `types` → fast pure export of contacts already revealed — use this to take up to " + String(EXPORT_MAX) + " out at once. " +
       "(b) include `types` → also reveal those contacts for any unrevealed rows (each type charged per lead); keep these calls to " + String(EXPORT_REVEAL_MAX) + " leads or fewer since revealing is slower. " +
