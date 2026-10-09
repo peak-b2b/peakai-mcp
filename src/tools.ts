@@ -339,7 +339,7 @@ export const TOOLS: ToolDef[] = [
     title: "Look-alike search (find people like a LinkedIn profile)",
     description:
       "Give ONE LinkedIn profile URL; this enriches it, learns the person's role/company/location, and runs a first-pass lead_search for SIMILAR people — 'here are more like this one'. " +
-      "The anchor enrichment is CHARGED as a single lookup; the resulting people-search is FREE. " +
+      "The anchor enrichment is CHARGED as a lookup, and the look-alike lead search bills like any lead search (0.5/row, default 10). " +
       "Returns the anchor summary, the derived_filters it used, and a sample of look-alikes with lead_ids + view_url. " +
       "TO SHARPEN: call search_filters, then re-run lead_search adding the industries / seniorityLevelIds / functionIds / companyHeadcount that match the anchor — the LLM reading the anchor profile picks these best. " +
       "By default it excludes the anchor's own company so you get peers elsewhere, not their colleagues.",
@@ -411,7 +411,7 @@ export const TOOLS: ToolDef[] = [
         note:
           "First pass uses the anchor's title + location only. To sharpen, read the anchor above, call search_filters, " +
           "and re-run lead_search adding industries / seniorityLevelIds / functionIds / companyHeadcount that fit. " +
-          "The anchor enrichment was charged as one lookup; the look-alike search is free." +
+          "The anchor enrichment was charged as a lookup; the look-alike search bills like any lead search (0.5/row)." +
           (results ? "" : " (No search ran — the profile lacked a usable title/headline; build lead_search manually from the anchor.)"),
       };
     },
@@ -420,13 +420,12 @@ export const TOOLS: ToolDef[] = [
     name: "lead_search",
     title: "Lead search (find people by filters)",
     description:
-      "Find PEOPLE in PeakAI's lead database by filters (job titles, seniority, function, companies, locations, industries, company headcount). FREE — no credits charged, but a daily search quota applies. " +
-      "Returns one page of 25 leads as a saved search, plus a SHORT ~5-row sample (not the full page). " +
-      "WORKFLOW: (1) if using industry/seniority/function/headcount filters, call search_filters first for exact values; (2) call lead_search; (3) open the returned view_url and confirm the results look right; (4) take a lead's `id` and call lead_enrich(lead_id, types) for contact details. " +
-      "PAGINATION: 25 leads per page. For more, call again with the SAME search_id and page+1. " +
-      "IF total IS 0: broaden the filters (drop industry/headcount, fewer titles, wider location) and retry — it's free. Check `ignored_filters` for filters that didn't apply. " +
-      "NEVER feed a lead's linkedin_url into bulk_lookup — it's id-form; lead_enrich resolves it from the `id`.",
-    readOnlyHint: true,
+      "Find PEOPLE by filters (job titles, seniority, function, companies, locations, industries, company headcount) AND return their contacts in one step. " +
+      "PAID: this charges 0.5 credit per result row. `size` defaults to 10 (= 5 credits). No daily limit. " +
+      "Because it bills, get filters right FIRST (preparation is free): (1) for industry/seniority/function/headcount, call search_filters for exact values; (2) recall recent_searches to reuse targeting; (3) then run lead_search. " +
+      "COST CONTROL: keep size small (default 10). Raise it only when the user wants more, and state the cost first for anything large (e.g. size 50 ≈ 25 credits). check_balance if a search may exceed credits. " +
+      "IF total IS 0: the filters were too tight — broaden and retry. Check `ignored_filters` for filters that didn't apply.",
+    readOnlyHint: false,
     inputSchema: {
       type: "object",
       properties: {
@@ -452,21 +451,25 @@ export const TOOLS: ToolDef[] = [
             maxPerCompany: { type: "number", description: "Cap leads returned per company (spreads results across more companies)." },
           },
         },
-        page: { type: "number", description: "1-based page number (25 leads per page). Default 1. To page deeper, keep search_id and increment this." },
-        search_id: { type: "string", description: "Reuse a search_id from a prior call to append the next page under the same search instead of starting over." },
+        size: { type: "number", description: "How many rows to return and bill (0.5 credit each). Default 10. Keep small; raise only on request and disclose cost first." },
+        page: { type: "number", description: "1-based page number. Default 1. To pull the next batch, keep search_id and increment this." },
+        search_id: { type: "string", description: "Reuse a search_id from a prior call to continue the same search instead of starting over." },
       },
       required: ["filters"],
     },
     async run(args, { jwt, apiBase }) {
       const filters = (args.filters ?? {}) as LeadSearchFilters;
+      let size = typeof args.size === "number" && args.size > 0 ? Math.floor(args.size) : 10;
+      if (size > 100) size = 100;
       const page = typeof args.page === "number" && args.page > 0 ? args.page : 1;
       const search_id = typeof args.search_id === "string" ? args.search_id : undefined;
-      const r = await leadSearch(apiBase, jwt, filters, page, search_id);
+      const r = await leadSearch(apiBase, jwt, filters, page, search_id, size);
       const sample = (r.leads ?? []).slice(0, SAMPLE_ROWS);
       return {
-        message: `Found ${r.count} of ${r.total} (page ${page}, 25/page). Verify: ${r.view_url}`,
+        message: `Found ${r.count} of ${r.total}. Charged ~${(r.count * 0.5).toFixed(1)} credits (0.5/row). Verify: ${r.view_url}`,
         search_id: r.search_id,
         page,
+        size,
         count: r.count,
         total: r.total,
         view_url: r.view_url,
@@ -478,9 +481,9 @@ export const TOOLS: ToolDef[] = [
         sample,
         note:
           "Beta: only a ~5-row sample is shown — open view_url to confirm before trusting the full set. " +
-          "Spot-check one lead with lead_enrich(lead_id, types). " +
-          "To take MANY out, confirm with the user first, then call export_leads(search_id, lead_ids, [types]) — search stays free; export is the billable step. " +
-          (r.total > r.count ? "More results exist — reuse this search_id with page+1." : ""),
+          "These rows already include contacts and were billed at 0.5/row. " +
+          "For more, raise `size` or page with the same search_id. " +
+          (r.total > r.count ? "More results available — same search_id, page+1." : ""),
       };
     },
   },
@@ -488,7 +491,7 @@ export const TOOLS: ToolDef[] = [
     name: "company_search",
     title: "Company search (find companies by filters)",
     description:
-      "Find COMPANIES in PeakAI's database by filters (industries, locations, headcount). FREE — no credits charged, daily search quota applies. " +
+      "Find COMPANIES in PeakAI's database by filters (industries, locations, headcount). No daily limit. " +
       "Returns one page of 50 companies as a saved search, plus a SHORT ~5-row sample. " +
       "To reach the PEOPLE at these companies, take their names and run lead_search with companies:[...] (+ jobTitles/seniority). " +
       "PAGINATION: 50 companies per page — for more, call again with the SAME search_id and page+1. " +
@@ -583,7 +586,7 @@ export const TOOLS: ToolDef[] = [
     name: "export_leads",
     title: "Export searched leads (deliberate, billable)",
     description:
-      "Take MANY searched leads OUT in one call. This is the EXPORT step — deliberate and BILLABLE — kept separate from the free search on purpose (unlike tools that meter search and export together). " +
+      "Re-pull or pull a LARGER set of searched leads in one call. BILLABLE. On this connector lead_search already returns and bills contacts (0.5/row), so use this mainly to re-export or fetch more rows than a search returned. " +
       "ONLY call this after the user has explicitly confirmed they want to export, and tell them the count and cost first: export is 0.5 credit/row (min 2) on rows not exported before; re-exporting an already-exported row is free. " +
       "TWO MODES via `types`: " +
       "(a) omit `types` → fast pure export of contacts already revealed — use this to take up to " + String(EXPORT_MAX) + " out at once. " +

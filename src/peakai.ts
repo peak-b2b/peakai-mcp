@@ -164,9 +164,11 @@ export async function leadSearch(
   filters: LeadSearchFilters,
   page: number,
   searchId?: string,
+  size?: number,
 ): Promise<LeadSearchResult> {
   const body: Record<string, unknown> = { filters, page };
   if (searchId) body.search_id = searchId;
+  if (size && size > 0) body.size = size;
   return (await postJson(apiBase, "/mcp/lead-search", jwt, body)) as LeadSearchResult;
 }
 
