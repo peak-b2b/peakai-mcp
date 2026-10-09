@@ -493,12 +493,10 @@ export const TOOLS: ToolDef[] = [
     name: "company_search",
     title: "Company search (find companies by filters)",
     description:
-      "Find COMPANIES in PeakAI's database by filters (industries, locations, headcount). " +
-      "PAID: charges ceil(rows × 0.5) credits on the rows returned. `size` defaults to 10 (= 5 credits). No daily limit. " +
-      "To reach the PEOPLE at these companies, take their names and run lead_search with companies:[...] (+ jobTitles/seniority). " +
-      "COST CONTROL: keep size small (default 10); raise only on request and state the cost first. " +
+      "Find COMPANIES in PeakAI's database by filters (industries, locations, headcount). FREE discovery — no credits charged. No daily limit. " +
+      "`size` defaults to 10. To reach the PEOPLE at these companies, take their names and run lead_search with companies:[...] (+ jobTitles/seniority). " +
       "IF total IS 0: broaden the filters and retry; check `ignored_filters` for filters that didn't apply.",
-    readOnlyHint: false,
+    readOnlyHint: true,
     inputSchema: {
       type: "object",
       properties: {
@@ -512,7 +510,7 @@ export const TOOLS: ToolDef[] = [
             headcount: { type: "array", items: { type: "string", enum: HEADCOUNT_BANDS }, description: "Company size bands. Allowed: " + HEADCOUNT_BANDS.join(", ") + "." },
           },
         },
-        size: { type: "number", description: "How many companies to return and bill (ceil of 0.5/row). Default 10. Keep small; raise only on request and disclose cost." },
+        size: { type: "number", description: "How many companies to return. Default 10. Free discovery." },
         page: { type: "number", description: "1-based page number. Default 1. To pull more, keep search_id and increment this." },
         search_id: { type: "string", description: "Reuse a search_id from a prior call to continue the same search." },
       },
@@ -527,7 +525,7 @@ export const TOOLS: ToolDef[] = [
       const r = await companySearch(apiBase, jwt, filters, page, search_id, size);
       const sample = (r.companies ?? []).slice(0, SAMPLE_ROWS);
       return {
-        message: `Found ${r.count} of ${r.total}. Charged ${Math.ceil(r.count * 0.5)} credits (ceil of 0.5/row). Verify: ${r.view_url}`,
+        message: `Found ${r.count} of ${r.total} (free discovery). Verify: ${r.view_url}`,
         search_id: r.search_id,
         page,
         count: r.count,
