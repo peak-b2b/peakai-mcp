@@ -421,7 +421,7 @@ export const TOOLS: ToolDef[] = [
     title: "Lead search (find people by filters)",
     description:
       "Find PEOPLE by filters (job titles, seniority, function, companies, locations, industries, company headcount). Returns DISCOVERY rows — name, title, company, location — NOT phone/email. " +
-      "PAID: charges 0.5 credit per returned row. `size` defaults to 10 (= 5 credits). No daily limit. " +
+      "PAID: charges ceil(rows × 0.5) credits on the rows returned. `size` defaults to 10 (= 5 credits). No daily limit. " +
       "To get CONTACTS, reveal separately afterwards (lead_enrich for one, export_leads for many) — priced per contact. " +
       "Because discovery bills, get filters right FIRST (preparation is free): (1) for industry/seniority/function/headcount, call search_filters for exact values; (2) recall recent_searches to reuse targeting; (3) then run lead_search. " +
       "COST CONTROL: keep size small (default 10). Raise only on request, and state the cost first for anything large (e.g. size 50 ≈ 25 credits). check_balance if a search may exceed credits. " +
@@ -467,7 +467,7 @@ export const TOOLS: ToolDef[] = [
       const r = await leadSearch(apiBase, jwt, filters, page, search_id, size);
       const sample = (r.leads ?? []).slice(0, SAMPLE_ROWS);
       return {
-        message: `Found ${r.count} of ${r.total} (discovery, no contacts). Charged ~${(r.count * 0.5).toFixed(1)} credits (0.5/row). Reveal contacts separately. Verify: ${r.view_url}`,
+        message: `Found ${r.count} of ${r.total} (discovery, no contacts). Charged ${Math.ceil(r.count * 0.5)} credits (ceil of 0.5/row). Reveal contacts separately. Verify: ${r.view_url}`,
         search_id: r.search_id,
         page,
         size,
@@ -493,12 +493,12 @@ export const TOOLS: ToolDef[] = [
     name: "company_search",
     title: "Company search (find companies by filters)",
     description:
-      "Find COMPANIES in PeakAI's database by filters (industries, locations, headcount). No daily limit. " +
-      "Returns one page of 50 companies as a saved search, plus a SHORT ~5-row sample. " +
+      "Find COMPANIES in PeakAI's database by filters (industries, locations, headcount). " +
+      "PAID: charges ceil(rows × 0.5) credits on the rows returned. `size` defaults to 10 (= 5 credits). No daily limit. " +
       "To reach the PEOPLE at these companies, take their names and run lead_search with companies:[...] (+ jobTitles/seniority). " +
-      "PAGINATION: 50 companies per page — for more, call again with the SAME search_id and page+1. " +
-      "IF total IS 0: broaden the filters and retry (it's free); check `ignored_filters` for filters that didn't apply.",
-    readOnlyHint: true,
+      "COST CONTROL: keep size small (default 10); raise only on request and state the cost first. " +
+      "IF total IS 0: broaden the filters and retry; check `ignored_filters` for filters that didn't apply.",
+    readOnlyHint: false,
     inputSchema: {
       type: "object",
       properties: {
@@ -512,19 +512,22 @@ export const TOOLS: ToolDef[] = [
             headcount: { type: "array", items: { type: "string", enum: HEADCOUNT_BANDS }, description: "Company size bands. Allowed: " + HEADCOUNT_BANDS.join(", ") + "." },
           },
         },
-        page: { type: "number", description: "1-based page number (50 companies per page). Default 1." },
-        search_id: { type: "string", description: "Reuse a search_id from a prior call to append the next page under the same search." },
+        size: { type: "number", description: "How many companies to return and bill (ceil of 0.5/row). Default 10. Keep small; raise only on request and disclose cost." },
+        page: { type: "number", description: "1-based page number. Default 1. To pull more, keep search_id and increment this." },
+        search_id: { type: "string", description: "Reuse a search_id from a prior call to continue the same search." },
       },
       required: ["filters"],
     },
     async run(args, { jwt, apiBase }) {
       const filters = (args.filters ?? {}) as CompanySearchFilters;
+      let size = typeof args.size === "number" && args.size > 0 ? Math.floor(args.size) : 10;
+      if (size > 100) size = 100;
       const page = typeof args.page === "number" && args.page > 0 ? args.page : 1;
       const search_id = typeof args.search_id === "string" ? args.search_id : undefined;
-      const r = await companySearch(apiBase, jwt, filters, page, search_id);
+      const r = await companySearch(apiBase, jwt, filters, page, search_id, size);
       const sample = (r.companies ?? []).slice(0, SAMPLE_ROWS);
       return {
-        message: `Found ${r.count} of ${r.total} (page ${page}, 50/page). Verify: ${r.view_url}`,
+        message: `Found ${r.count} of ${r.total}. Charged ${Math.ceil(r.count * 0.5)} credits (ceil of 0.5/row). Verify: ${r.view_url}`,
         search_id: r.search_id,
         page,
         count: r.count,
@@ -543,7 +546,7 @@ export const TOOLS: ToolDef[] = [
     name: "lead_enrich",
     title: "Enrich a lead (phone / email)",
     description:
-      "Get contact details (phone, personal email, work email) for a lead found via lead_search. CHARGED per lookup type — each entry in `types` is a separate charge. " +
+      "Get contact details (phone, personal email, work email) for a lead found via lead_search. CHARGED per lookup type — each entry in `types` is a separate charge, additive to the discovery already paid for in the search. " +
       "Only request the types the user actually needs (prefer work_email for B2B outreach), and only for the specific leads they want — do NOT bulk-enrich a whole search. " +
       "Pass the lead's `id` from lead_search results — NOT a URL. Returns arrays per type; an empty array means none were found (still counts as a lookup).",
     readOnlyHint: true,
@@ -588,7 +591,7 @@ export const TOOLS: ToolDef[] = [
     name: "export_leads",
     title: "Reveal contacts for many leads (bulk)",
     description:
-      "Reveal phone/email for MANY searched leads at once — the bulk version of lead_enrich, and the efficient way to get contacts after a discovery lead_search. BILLABLE per contact. " +
+      "Reveal phone/email for MANY searched leads at once — the bulk version of lead_enrich, and the efficient way to get contacts after a discovery lead_search. BILLABLE per contact, additive to the discovery already paid for in the search. " +
       "Pass search_id + the lead_ids to reveal + the `types` wanted. ONLY call after the user confirms they want these contacts, and state the count and cost first (per-contact reveal + 0.5/row export on rows not exported before; already-revealed rows are free). " +
       "TWO MODES via `types`: " +
       "(a) omit `types` → fast pure export of contacts already revealed — use this to take up to " + String(EXPORT_MAX) + " out at once. " +

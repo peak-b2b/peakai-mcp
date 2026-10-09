@@ -179,9 +179,11 @@ export async function companySearch(
   filters: CompanySearchFilters,
   page: number,
   searchId?: string,
+  size?: number,
 ): Promise<CompanySearchResult> {
   const body: Record<string, unknown> = { filters, page };
   if (searchId) body.search_id = searchId;
+  if (size && size > 0) body.size = size;
   return (await postJson(apiBase, "/mcp/company-search", jwt, body)) as CompanySearchResult;
 }
 
