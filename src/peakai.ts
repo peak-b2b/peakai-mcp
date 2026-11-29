@@ -168,7 +168,7 @@ export async function leadSearch(
 ): Promise<LeadSearchResult> {
   const body: Record<string, unknown> = { filters, page };
   if (searchId) body.search_id = searchId;
-  if (size && size > 0) body.size = size;
+  if (size && size > 0) body.limit = size;
   return (await postJson(apiBase, "/mcp/lead-search", jwt, body)) as LeadSearchResult;
 }
 
@@ -183,7 +183,7 @@ export async function companySearch(
 ): Promise<CompanySearchResult> {
   const body: Record<string, unknown> = { filters, page };
   if (searchId) body.search_id = searchId;
-  if (size && size > 0) body.size = size;
+  if (size && size > 0) body.limit = size;
   return (await postJson(apiBase, "/mcp/company-search", jwt, body)) as CompanySearchResult;
 }
 
