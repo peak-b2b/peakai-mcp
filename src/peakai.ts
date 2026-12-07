@@ -18,6 +18,11 @@ export interface ExtractorResult {
  */
 export function mapBackendError(status: number, body: string): string {
   const b = body.toLowerCase();
+  // Plan gate: search is a credit-feature; unlimited-plan users are blocked.
+  // Pass this through verbatim-ish so they don't see the "recharge" line.
+  if (b.includes("unlimited plan") || b.includes("not available on")) {
+    return "Search is not available on the unlimited plan.";
+  }
   if (status === 401 || b.includes("expired") || b.includes("invalid token") || b.includes("unauthor")) {
     return "Invalid or expired access token";
   }
