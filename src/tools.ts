@@ -190,7 +190,7 @@ export const TOOLS: ToolDef[] = [
       if (!value) throw new Error("value is required");
       // A bare 10-digit number is treated as an Indian mobile.
       if (/^\d{10}$/.test(value)) value = `+91${value}`;
-      return await callExtractor(apiBase, jwt, "reverse_lookup", { value });
+      return await callExtractor(apiBase, jwt, "reverse_lookup", { lookupValue: value });
     },
   },
   {
@@ -387,7 +387,9 @@ export const TOOLS: ToolDef[] = [
       const filters: LeadSearchFilters = {};
       if (anchor.title) filters.jobTitles = [anchor.title];
       if (anchor.location) filters.locations = [anchor.location];
-      if (anchor.headline) filters.search = anchor.headline;
+      // Deliberately NOT using the headline as free-text search — it's noisy
+      // and over-constrains to ~0 matches. Title (+ location/industry the agent
+      // adds via search_filters) is the right look-alike signal.
       if (excludeSame && anchor.company) filters.excludeCurrentCompanies = [anchor.company];
 
       let results: Record<string, unknown> | null = null;
@@ -481,11 +483,9 @@ export const TOOLS: ToolDef[] = [
         lead_ids: (r.leads ?? []).map((l) => l.id).filter(Boolean),
         sample,
         note:
-          "Beta: only a ~5-row sample is shown — open view_url to confirm before trusting the full set. " +
-          "Discovery rows (name/title/company), billed 0.5/row — no contacts yet. " +
-          "Reveal contacts for the wanted leads: lead_enrich(lead_id, types) for one, export_leads(search_id, lead_ids, types) for many. " +
-          "For more rows, raise `size` or page with the same search_id. " +
-          (r.total > r.count ? "More available — same search_id, page+1." : ""),
+          "Discovery rows (name/title/company) — no contacts yet. Sample shown; open view_url for the full set. " +
+          "Reveal contacts: lead_enrich(lead_id, types) for one, export_leads(search_id, lead_ids, types) for many. " +
+          (r.total > r.count ? "More rows: raise size, or reuse search_id with page+1." : ""),
       };
     },
   },
@@ -535,8 +535,9 @@ export const TOOLS: ToolDef[] = [
         ...(r.ignored_filters ? { ignored_filters: r.ignored_filters } : {}),
         sample,
         note:
-          "Beta: only a ~5-row sample is shown — open view_url to confirm before trusting the full set. " +
-          (r.total > r.count ? "More results exist — reuse this search_id with page+1." : ""),
+          "Free discovery sample — open view_url for the full set. " +
+          "For people at these companies, run lead_search with companies:[...]. " +
+          (r.total > r.count ? "More: reuse search_id with page+1." : ""),
       };
     },
   },
