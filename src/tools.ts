@@ -103,6 +103,28 @@ const EXPORT_REVEAL_MAX = 100;
 // view_url to confirm before we trust bulk output.
 const SAMPLE_ROWS = 5;
 
+// lead_search returns EVERY row, but trimmed to these five fields so a size-50
+// page stays cheap on tokens. Field names vary by source, so take the first
+// non-empty value from the likely keys.
+const pickStr = (row: Record<string, unknown>, ...keys: string[]): string | undefined => {
+  for (const k of keys) {
+    const v = row[k];
+    if (typeof v === "string" && v.trim()) return v.trim();
+  }
+  return undefined;
+};
+function compactLead(l: Record<string, unknown>) {
+  return {
+    id: l.id,
+    name:
+      pickStr(l, "name", "full_name", "fullname") ??
+      ([pickStr(l, "first_name"), pickStr(l, "last_name")].filter(Boolean).join(" ") || undefined),
+    title: pickStr(l, "title", "job_title", "designation", "position", "headline"),
+    company: pickStr(l, "company", "company_name", "current_company", "companyName"),
+    location: pickStr(l, "location", "location_name", "city", "country"),
+  };
+}
+
 // Exact company-size bands the backend accepts (from /mcp/filter-options).
 // Bake them into the schema so the agent never guesses an invalid band.
 const HEADCOUNT_BANDS = [
@@ -467,7 +489,8 @@ export const TOOLS: ToolDef[] = [
       const page = typeof args.page === "number" && args.page > 0 ? args.page : 1;
       const search_id = typeof args.search_id === "string" ? args.search_id : undefined;
       const r = await leadSearch(apiBase, jwt, filters, page, search_id, size);
-      const sample = (r.leads ?? []).slice(0, SAMPLE_ROWS);
+      // Every row on this page, compacted to id/name/title/company/location.
+      const leads = (r.leads ?? []).map(compactLead);
       return {
         message: `Found ${r.count} of ${r.total} (discovery, no contacts). Charged ${Math.ceil(r.count * 0.5)} credits (ceil of 0.5/row). Reveal contacts separately. Verify: ${r.view_url}`,
         search_id: r.search_id,
@@ -478,12 +501,12 @@ export const TOOLS: ToolDef[] = [
         view_url: r.view_url,
         ...(r.result_cap !== undefined ? { result_cap: r.result_cap } : {}),
         ...(r.ignored_filters ? { ignored_filters: r.ignored_filters } : {}),
-        // Compact id list for this page so you can bulk_enrich without dumping
-        // full rows into context. UUIDs only — the data stays behind view_url.
+        // Id list for this page, kept for callers that pass it straight to
+        // export_leads. The same ids are on each row in `leads`.
         lead_ids: (r.leads ?? []).map((l) => l.id).filter(Boolean),
-        sample,
+        leads,
         note:
-          "Discovery rows (name/title/company) — no contacts yet. Sample shown; open view_url for the full set. " +
+          "Discovery rows (id/name/title/company/location) — no contacts yet. All rows on this page are in `leads`. " +
           "Reveal contacts: lead_enrich(lead_id, types) for one, export_leads(search_id, lead_ids, types) for many. " +
           (r.total > r.count ? "More rows: raise size, or reuse search_id with page+1." : ""),
       };
