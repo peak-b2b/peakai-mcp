@@ -213,7 +213,7 @@ Tool calls return a structured error (MCP `isError`) with a message, e.g.:
 
 ## Version check
 
-Open `https://mcp.linkedinenrich.com/healthz`. It returns the live version and git commit, e.g. `{"ok":true,"version":"0.2.0","commit":"abc1234"}`. Every update bumps `version` in `package.json`; deploy with `npm run deploy` so the commit is filled in.
+Open `https://mcp.linkedinenrich.com/healthz`. It returns the live version and git commit, e.g. `{"ok":true,"version":"2.1.0","commit":"abc1234"}`. Every update bumps `version` in `package.json`; deploy with `npm run deploy` so the commit is filled in.
 
 ## 7. Notes
 
