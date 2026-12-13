@@ -1,11 +1,14 @@
 {
   "name": "peakai-mcp",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "description": "PeakAI MCP server — exposes PeakAI's contact-intelligence API as MCP tools for Claude",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "node scripts/deploy.mjs",
+    "release:patch": "npm version patch --no-git-tag-version",
+    "release:minor": "npm version minor --no-git-tag-version",
+    "release:major": "npm version major --no-git-tag-version",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
