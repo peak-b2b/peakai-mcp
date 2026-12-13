@@ -1,4 +1,5 @@
 import { TOOLS, TOOLS_BY_NAME } from "./tools";
+import { COMMIT, VERSION } from "./version";
 
 // Server-level guidance surfaced to the connecting agent on `initialize`.
 // This is the single highest-leverage place to shape how the model uses the
@@ -60,7 +61,7 @@ export async function handleMcp(
       return ok(id, {
         protocolVersion: "2025-06-18",
         capabilities: { tools: {} },
-        serverInfo: { name: "peakai-mcp", version: "0.1.0" },
+        serverInfo: { name: "peakai-mcp", version: `${VERSION}+${COMMIT}` },
         instructions: SERVER_INSTRUCTIONS,
       });
 
