@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { handleMcp } from "./mcp";
 import { oauth, resolveJwtFromBearer } from "./oauth";
+import { COMMIT, VERSION } from "./version";
 
 type Env = {
   Bindings: {
@@ -16,7 +17,7 @@ type Env = {
 const app = new Hono<Env>();
 
 app.get("/", (c) => c.text("peakai-mcp ok"));
-app.get("/healthz", (c) => c.json({ ok: true }));
+app.get("/healthz", (c) => c.json({ ok: true, version: VERSION, commit: COMMIT }));
 
 app.route("/", oauth);
 
@@ -43,7 +44,8 @@ app.get("/mcp", (c) => {
   return c.json(
     {
       name: "peakai-mcp",
-      version: "0.1.0",
+      version: VERSION,
+      commit: COMMIT,
       transport: "Streamable HTTP",
       protocol: "MCP / JSON-RPC 2.0",
       hint: "This endpoint expects POST requests with a JSON-RPC body. Add this URL as a custom connector in Claude (claude.ai → Settings → Connectors → Add custom connector).",
