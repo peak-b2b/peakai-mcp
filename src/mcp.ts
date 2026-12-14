@@ -71,7 +71,9 @@ export async function handleMcp(
           annotations: {
             title: t.title,
             readOnlyHint: t.readOnlyHint,
-            ...(t.destructiveHint !== undefined ? { destructiveHint: t.destructiveHint } : {}),
+            // Sent on every tool so the directory sees both labels. Read-only
+            // tools never change anything, so they are never destructive.
+            destructiveHint: t.destructiveHint ?? false,
           },
         })),
       });
