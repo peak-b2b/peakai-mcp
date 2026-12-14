@@ -11,19 +11,49 @@ import {
   type LeadSearchFilters,
   type CompanySearchFilters,
 } from "./peakai";
+import {
+  MSG_LEAD_ID,
+  MSG_PROFILE_URL,
+  checkDin,
+  checkLeadId,
+  checkReverseValue,
+  checkSearchId,
+  isUuid,
+  notFoundMessage,
+} from "./validate";
 
 export interface ToolDef {
   name: string;
   /** Human-readable display title (Anthropic Connectors Directory requirement). */
   title: string;
   description: string;
-  /** True if the tool only reads data and never modifies state. */
+  /** True for free tools that only read. False for tools that spend credits. */
   readOnlyHint: boolean;
+  /**
+   * Only set on paid tools, and always false: they spend credits but never
+   * delete or overwrite anything. Sent explicitly because MCP clients assume
+   * true when it is missing.
+   */
+  destructiveHint?: boolean;
   inputSchema: { type: "object"; properties: Record<string, unknown>; required: string[] };
   run: (args: Record<string, unknown>, ctx: { jwt: string; apiBase: string }) => Promise<unknown>;
 }
 
 const LINKEDIN_RE = /^https?:\/\/([\w-]+\.)*linkedin\.com\//i;
+
+// Billing text used in tool descriptions. Every statement here matches
+// PRICE_RECORD.md (read from peakai-backend's billing code). Contact prices are
+// set per account, so tools point at get_balance -> pricing for the number.
+const PRICE_SEE = "Prices are set per account: get_balance shows yours under `pricing`.";
+const NOT_FOUND_FREE = "Nothing found = 0 credits.";
+const REPEAT_RULE =
+  "Looking up the same profile again is charged again, except on organisation accounts, where a contact the organisation already paid for in the last 28 days is free.";
+
+/** Adds a plain `message` when a single lookup found nothing. Adds only. */
+function withNotFound(type: string, result: Record<string, unknown>): Record<string, unknown> {
+  const message = notFoundMessage(type, result);
+  return message ? { ...result, message } : result;
+}
 
 function makeProfileTool(
   name: string,
@@ -35,7 +65,8 @@ function makeProfileTool(
     name,
     title,
     description,
-    readOnlyHint: true,
+    readOnlyHint: false,
+    destructiveHint: false,
     inputSchema: {
       type: "object",
       properties: {
@@ -48,8 +79,8 @@ function makeProfileTool(
     },
     async run(args, { jwt, apiBase }) {
       const profile_url = String(args.profile_url ?? "").trim();
-      if (!LINKEDIN_RE.test(profile_url)) throw new Error("profile_url must be a linkedin.com URL");
-      return await callExtractor(apiBase, jwt, type, { profile_url });
+      if (!LINKEDIN_RE.test(profile_url)) throw new Error(MSG_PROFILE_URL);
+      return withNotFound(type, await callExtractor(apiBase, jwt, type, { profile_url }));
     },
   };
 }
@@ -64,21 +95,22 @@ function makeDirectorTool(
     name,
     title,
     description,
-    readOnlyHint: true,
+    readOnlyHint: false,
+    destructiveHint: false,
     inputSchema: {
       type: "object",
       properties: {
         din: {
           type: "string",
-          description: "Director Identification Number (DIN) of an Indian company director",
+          description: "Director Identification Number (DIN) of an Indian company director: 8 digits, as text, e.g. \"01234567\".",
         },
       },
       required: ["din"],
     },
     async run(args, { jwt, apiBase }) {
-      const din = String(args.din ?? "").trim();
-      if (!din) throw new Error("din is required");
-      return await callExtractor(apiBase, jwt, type, { din });
+      // Checked here, before any backend call, so bad input is free.
+      const din = checkDin(args.din);
+      return withNotFound(type, await callExtractor(apiBase, jwt, type, { din }));
     },
   };
 }
@@ -158,45 +190,55 @@ export const TOOLS: ToolDef[] = [
   makeProfileTool(
     "find_phone",
     "Find phone number",
-    "Find a person's personal phone number(s) from their LinkedIn profile.",
+    "Find a person's personal phone number(s) from their LinkedIn profile URL. Use when the user wants to call or message one specific person. " +
+      "PAID: charges your account's phone price (pricing.phone_no) when a number is found. " + NOT_FOUND_FREE + " " + REPEAT_RULE + " " + PRICE_SEE,
     "phone_no",
   ),
   makeProfileTool(
     "find_personal_email",
     "Find personal email",
-    "Find a person's personal email address from their LinkedIn profile.",
+    "Find a person's personal email address from their LinkedIn profile URL. Use when the user wants a personal (not company) email for one person. " +
+      "PAID: charges your account's email price (pricing.email) when an email is found. " + NOT_FOUND_FREE + " " + REPEAT_RULE + " " + PRICE_SEE,
     "email",
   ),
   makeProfileTool(
     "find_work_email",
     "Find work email",
-    "Find a person's work (corporate) email address from their LinkedIn profile.",
+    "Find a person's work (company) email address from their LinkedIn profile URL. Use for B2B outreach to one person. " +
+      "PAID: charges your account's work email price (pricing.work_email) when an email is found. " + NOT_FOUND_FREE + " " + REPEAT_RULE + " " + PRICE_SEE,
     "work_email",
   ),
   makeProfileTool(
     "enrich_profile",
-    "Enrich LinkedIn profile",
-    "Fetch the full LinkedIn profile (name, headline, experience, education, etc.).",
+    "Enrich profile",
+    "Fetch a person's full LinkedIn profile (name, headline, experience, education and more) from their profile URL. Use to research one person. No phone or email. " +
+      "PAID: charges your account's enrich price (pricing.enrich) when profile data is returned. Nothing found = 0 credits. Every call that returns data is charged, repeats included. " + PRICE_SEE,
     "enrich",
   ),
   makeDirectorTool(
     "find_director_phone",
-    "Find director phone (India)",
-    "Find a phone number for an Indian company director by DIN (Director Identification Number).",
+    "Find director phone by DIN",
+    "Find a phone number for an Indian company director from their DIN (Director Identification Number, 8 digits). " +
+      "PAID: charges your account's director phone price when a number is found; this price is often higher than a normal phone lookup and get_balance does not list it yet. " +
+      "Nothing found = 0 credits. Every found lookup is charged, repeats included.",
     "din_phone",
   ),
   makeDirectorTool(
     "find_director_email",
-    "Find director email (India)",
-    "Find an email for an Indian company director by DIN (Director Identification Number).",
+    "Find director email by DIN",
+    "Find an email for an Indian company director from their DIN (Director Identification Number, 8 digits). " +
+      "PAID: charges your account's director email price when an email is found (get_balance does not list this price yet). " +
+      "Nothing found = 0 credits. Every found lookup is charged, repeats included.",
     "din_email",
   ),
   {
     name: "reverse_lookup",
-    title: "Reverse lookup (email/phone → profile)",
+    title: "Reverse lookup by email/phone",
     description:
-      "Resolve a person's profile from an email address or phone number. A bare 10-digit number is treated as an Indian mobile (+91 added); pass a full country code otherwise.",
-    readOnlyHint: true,
+      "Find the person behind an email address or phone number and return their profile. A bare 10-digit number is treated as an Indian mobile (+91 added); otherwise pass the number with its country code, e.g. +14155550123. " +
+      "PAID: charges your account's reverse lookup price (pricing.reverse_lookup) when a profile is found. " + NOT_FOUND_FREE + " " + PRICE_SEE,
+    readOnlyHint: false,
+    destructiveHint: false,
     inputSchema: {
       type: "object",
       properties: {
@@ -208,19 +250,21 @@ export const TOOLS: ToolDef[] = [
       required: ["value"],
     },
     async run(args, { jwt, apiBase }) {
-      let value = String(args.value ?? "").trim();
-      if (!value) throw new Error("value is required");
-      // A bare 10-digit number is treated as an Indian mobile.
-      if (/^\d{10}$/.test(value)) value = `+91${value}`;
-      return await callExtractor(apiBase, jwt, "reverse_lookup", { lookupValue: value });
+      // Checked here, before any backend call, so bad input is free. A bare
+      // 10-digit number is still treated as an Indian mobile.
+      const value = checkReverseValue(args.value);
+      return withNotFound("reverse_lookup", await callExtractor(apiBase, jwt, "reverse_lookup", { lookupValue: value }));
     },
   },
   {
     name: "bulk_lookup",
-    title: "Bulk lookup (phone / email for many profiles)",
+    title: "Bulk contact lookup",
     description:
-      "Find a phone number or email for many LinkedIn profiles in ONE call. Processed sequentially server-side and returned as a compact summary, so it's far cheaper than calling a single-lookup tool per profile. Use this whenever you have a list of profiles (e.g. from a spreadsheet). Max 250 profiles per call — split larger lists into batches of 100–250.",
-    readOnlyHint: true,
+      "Find a phone number or email for many LinkedIn profiles in ONE call. Processed one by one server-side and returned as a compact summary, so it uses far fewer tokens than calling a single-lookup tool per profile. Use this whenever you have a list of profiles (e.g. from a spreadsheet). Max 250 profiles per call — split larger lists into batches of 100–250. " +
+      "PAID: each profile where the contact is found is charged at your account's price for that type (pricing.phone_no, pricing.email or pricing.work_email). Profiles with nothing found cost 0. Duplicates in the list are removed, so a profile is not charged twice in one call. " +
+      REPEAT_RULE + " State the likely cost before a large batch. Stops early if credits run out. " + PRICE_SEE,
+    readOnlyHint: false,
+    destructiveHint: false,
     inputSchema: {
       type: "object",
       properties: {
@@ -319,10 +363,10 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "search_filters",
-    title: "List valid search filter values",
+    title: "List search filter values",
     description:
       "Return the exact allowed values for the enum-style search filters used by lead_search and company_search: industries (id+label), seniority_levels, functions, years_of_experience, years_at_current_company, company_headcount, profile_languages. FREE. " +
-      "Call this FIRST whenever you plan to filter by industry, seniority, function, or headcount — passing a guessed value matches nothing. Pass the id or label back in the corresponding filter (e.g. seniorityLevelIds, functionIds, industries).",
+      "Use before filtering by industry, seniority, function, or headcount — a guessed value matches nothing. Pass the id or label back in the corresponding filter (e.g. seniorityLevelIds, functionIds, industries).",
     readOnlyHint: true,
     inputSchema: { type: "object", properties: {}, required: [] },
     async run(_args, { apiBase }) {
@@ -331,10 +375,10 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "recent_searches",
-    title: "Recent searches (memory)",
+    title: "List recent searches",
     description:
       "List the user's own recent searches — each with its name, kind (lead/company), and how many rows were found / enriched / exported. FREE. " +
-      "Call this at the START of a session to recall what they searched before, continue prior work, and reuse their targeting (their ideal-customer profile emerges from the pattern). High enriched/exported counts mark the searches they actually valued.",
+      "Use to continue or reuse a past search: reuse its search_id to page or reveal, or copy its targeting into a new lead_search. High enriched/exported counts mark the searches the user acted on.",
     readOnlyHint: true,
     inputSchema: {
       type: "object",
@@ -358,14 +402,15 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "lookalike_search",
-    title: "Look-alike search (find people like a LinkedIn profile)",
+    title: "Find look-alike leads",
     description:
       "Give ONE LinkedIn profile URL; this enriches it, learns the person's role/company/location, and runs a first-pass lead_search for SIMILAR people — 'here are more like this one'. " +
-      "The anchor enrichment is CHARGED as a lookup, and the look-alike lead search bills like any lead search (0.5/row, default 10). " +
+      "PAID, two charges: the anchor profile is enriched at your account's enrich price (pricing.enrich; 0 if the profile is not found), then the look-alike search charges like lead_search: ceil(rows returned × 0.5) credits, default 10 rows = 5 credits, up to 25 rows per call. " +
       "Returns the anchor summary, the derived_filters it used, and a sample of look-alikes with lead_ids + view_url. " +
       "TO SHARPEN: call search_filters, then re-run lead_search adding the industries / seniorityLevelIds / functionIds / companyHeadcount that match the anchor — the LLM reading the anchor profile picks these best. " +
       "By default it excludes the anchor's own company so you get peers elsewhere, not their colleagues.",
     readOnlyHint: false,
+    destructiveHint: false,
     inputSchema: {
       type: "object",
       properties: {
@@ -377,13 +422,13 @@ export const TOOLS: ToolDef[] = [
           type: "boolean",
           description: "Exclude people at the anchor's current company (default true — you usually want peers elsewhere).",
         },
-        page: { type: "number", description: "1-based page of look-alikes (25/page). Default 1." },
+        page: { type: "number", description: "1-based page of look-alikes. Default 1." },
       },
       required: ["profile_url"],
     },
     async run(args, { jwt, apiBase }) {
       const profile_url = String(args.profile_url ?? "").trim();
-      if (!LINKEDIN_RE.test(profile_url)) throw new Error("profile_url must be a linkedin.com URL");
+      if (!LINKEDIN_RE.test(profile_url)) throw new Error(MSG_PROFILE_URL);
       const excludeSame = args.exclude_same_company !== false;
       const page = typeof args.page === "number" && args.page > 0 ? args.page : 1;
 
@@ -418,7 +463,7 @@ export const TOOLS: ToolDef[] = [
       if (filters.jobTitles || filters.search) {
         const r = await leadSearch(apiBase, jwt, filters, page);
         results = {
-          message: `Found ${r.count} of ${r.total} look-alikes (page ${page}, 25/page). Verify: ${r.view_url}`,
+          message: `Found ${r.count} of ${r.total} look-alikes (page ${page}). Charged ${Math.ceil(r.count * 0.5)} credits for the search (ceil of 0.5/row). Verify: ${r.view_url}`,
           search_id: r.search_id,
           count: r.count,
           total: r.total,
@@ -442,15 +487,17 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "lead_search",
-    title: "Lead search (find people by filters)",
+    title: "Search leads",
     description:
       "Find PEOPLE by filters (job titles, seniority, function, companies, locations, industries, company headcount). Returns DISCOVERY rows — name, title, company, location — NOT phone/email. " +
-      "PAID: charges ceil(rows × 0.5) credits on the rows returned. `size` defaults to 10 (= 5 credits). No daily limit. " +
+      "PAID: charges ceil(rows returned × 0.5) credits (1 row = 1, 10 rows = 5, 25 rows = 13). `size` defaults to 10 (= 5 credits). No daily limit on credit plans. " +
+      "Returns up to 25 rows per call. For more, call again with the same search_id and page+1. " +
       "To get CONTACTS, reveal separately afterwards (lead_enrich for one, export_leads for many) — priced per contact. " +
       "Because discovery bills, get filters right FIRST (preparation is free): (1) for industry/seniority/function/headcount, call search_filters for exact values; (2) recall recent_searches to reuse targeting; (3) then run lead_search. " +
-      "COST CONTROL: keep size small (default 10). Raise only on request, and state the cost first for anything large (e.g. size 50 ≈ 25 credits). check_balance if a search may exceed credits. " +
+      "COST CONTROL: keep size small (default 10). Raise only on request, and state the cost first for anything large (e.g. 25 rows = 13 credits). Use get_balance if a search may exceed credits. " +
       "IF total IS 0: filters too tight — broaden and retry. Check `ignored_filters` for filters that didn't apply.",
     readOnlyHint: false,
+    destructiveHint: false,
     inputSchema: {
       type: "object",
       properties: {
@@ -476,7 +523,7 @@ export const TOOLS: ToolDef[] = [
             maxPerCompany: { type: "number", description: "Cap leads returned per company (spreads results across more companies)." },
           },
         },
-        size: { type: "number", description: "How many rows to return and bill (0.5 credit each). Default 10. Keep small; raise only on request and disclose cost first." },
+        size: { type: "number", description: "How many rows to return and bill (0.5 credit each, total rounded up). Default 10. At most 25 rows come back per call. Keep small; raise only on request and disclose cost first." },
         page: { type: "number", description: "1-based page number. Default 1. To pull the next batch, keep search_id and increment this." },
         search_id: { type: "string", description: "Reuse a search_id from a prior call to continue the same search instead of starting over." },
       },
@@ -487,7 +534,8 @@ export const TOOLS: ToolDef[] = [
       let size = typeof args.size === "number" && args.size > 0 ? Math.floor(args.size) : 10;
       if (size > 100) size = 100;
       const page = typeof args.page === "number" && args.page > 0 ? args.page : 1;
-      const search_id = typeof args.search_id === "string" ? args.search_id : undefined;
+      const search_id =
+        typeof args.search_id === "string" && args.search_id.trim() ? checkSearchId(args.search_id) : undefined;
       const r = await leadSearch(apiBase, jwt, filters, page, search_id, size);
       // Every row on this page, compacted to id/name/title/company/location.
       const leads = (r.leads ?? []).map(compactLead);
@@ -508,16 +556,16 @@ export const TOOLS: ToolDef[] = [
         note:
           "Discovery rows (id/name/title/company/location) — no contacts yet. All rows on this page are in `leads`. " +
           "Reveal contacts: lead_enrich(lead_id, types) for one, export_leads(search_id, lead_ids, types) for many. " +
-          (r.total > r.count ? "More rows: raise size, or reuse search_id with page+1." : ""),
+          (r.total > r.count ? "More rows: reuse search_id with page+1 (up to 25 rows per call)." : ""),
       };
     },
   },
   {
     name: "company_search",
-    title: "Company search (find companies by filters)",
+    title: "Search companies",
     description:
       "Find COMPANIES in PeakAI's database by filters (industries, locations, headcount). FREE discovery — no credits charged. No daily limit. " +
-      "`size` defaults to 10. To reach the PEOPLE at these companies, take their names and run lead_search with companies:[...] (+ jobTitles/seniority). " +
+      "`size` defaults to 10 and the tool returns at most `size` companies. To reach the PEOPLE at these companies, take their names and run lead_search with companies:[...] (+ jobTitles/seniority). " +
       "IF total IS 0: broaden the filters and retry; check `ignored_filters` for filters that didn't apply.",
     readOnlyHint: true,
     inputSchema: {
@@ -544,21 +592,27 @@ export const TOOLS: ToolDef[] = [
       let size = typeof args.size === "number" && args.size > 0 ? Math.floor(args.size) : 10;
       if (size > 100) size = 100;
       const page = typeof args.page === "number" && args.page > 0 ? args.page : 1;
-      const search_id = typeof args.search_id === "string" ? args.search_id : undefined;
+      const search_id =
+        typeof args.search_id === "string" && args.search_id.trim() ? checkSearchId(args.search_id) : undefined;
       const r = await companySearch(apiBase, jwt, filters, page, search_id, size);
-      const sample = (r.companies ?? []).slice(0, SAMPLE_ROWS);
+      // Never hand back more than was asked for, even if the backend page is
+      // bigger (it returned 3 for size 2, and 50 for size 30).
+      const companies = (r.companies ?? []).slice(0, size);
+      const sample = companies.slice(0, SAMPLE_ROWS);
       return {
-        message: `Found ${r.count} of ${r.total} (free discovery). Verify: ${r.view_url}`,
+        message: `Found ${companies.length} of ${r.total} (free discovery). Verify: ${r.view_url}`,
         search_id: r.search_id,
         page,
-        count: r.count,
+        size,
+        count: companies.length,
         total: r.total,
         view_url: r.view_url,
         ...(r.result_cap !== undefined ? { result_cap: r.result_cap } : {}),
         ...(r.ignored_filters ? { ignored_filters: r.ignored_filters } : {}),
         sample,
+        companies,
         note:
-          "Free discovery sample — open view_url for the full set. " +
+          "Free discovery. All returned companies are in `companies`; `sample` is the first few. " +
           "For people at these companies, run lead_search with companies:[...]. " +
           (r.total > r.count ? "More: reuse search_id with page+1." : ""),
       };
@@ -566,12 +620,14 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "lead_enrich",
-    title: "Enrich a lead (phone / email)",
+    title: "Reveal lead contacts",
     description:
-      "Get contact details (phone, personal email, work email) for a lead found via lead_search. CHARGED per lookup type — each entry in `types` is a separate charge, additive to the discovery already paid for in the search. " +
+      "Get contact details (phone, personal email, work email) for ONE lead found via lead_search. PAID per contact found: each entry in `types` that returns a value is charged at your account's price for that type (pricing.phone_no, pricing.email, pricing.work_email); a type with nothing found costs 0. This is on top of the search charge. " +
+      REPEAT_RULE + " " + PRICE_SEE + " " +
       "Only request the types the user actually needs (prefer work_email for B2B outreach), and only for the specific leads they want — do NOT bulk-enrich a whole search. " +
-      "Pass the lead's `id` from lead_search results — NOT a URL. Returns arrays per type; an empty array means none were found (still counts as a lookup).",
-    readOnlyHint: true,
+      "Pass the lead's `id` from lead_search results — NOT a URL. Returns a value per type; empty or null means none was found and nothing was charged for that type.",
+    readOnlyHint: false,
+    destructiveHint: false,
     inputSchema: {
       type: "object",
       properties: {
@@ -582,17 +638,18 @@ export const TOOLS: ToolDef[] = [
         types: {
           type: "array",
           items: { type: "string", enum: ["phone_no", "email", "work_email"] },
-          description: "Which contacts to fetch: phone_no, email (personal), work_email. Each is charged.",
+          description: "Which contacts to fetch: phone_no, email (personal), work_email. Each one found is charged.",
         },
       },
       required: ["lead_id", "types"],
     },
     async run(args, { jwt, apiBase }) {
-      const lead_id = String(args.lead_id ?? "").trim();
-      if (!lead_id) throw new Error("lead_id is required (the `id` from lead_search, not a URL)");
-      if (LINKEDIN_RE.test(lead_id)) {
+      const raw_id = String(args.lead_id ?? "").trim();
+      if (LINKEDIN_RE.test(raw_id)) {
         throw new Error("Pass the lead `id` from lead_search results, not a linkedin_url — lead_enrich resolves the id.");
       }
+      // Checked here, before any backend call, so a bad id is free.
+      const lead_id = checkLeadId(raw_id);
       const input = Array.isArray(args.types) ? args.types : [];
       const seen = new Set<string>();
       const types: string[] = [];
@@ -611,16 +668,19 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "export_leads",
-    title: "Reveal contacts for many leads (bulk)",
+    title: "Export leads",
     description:
-      "Reveal phone/email for MANY searched leads at once — the bulk version of lead_enrich, and the efficient way to get contacts after a discovery lead_search. BILLABLE per contact, additive to the discovery already paid for in the search. " +
-      "Pass search_id + the lead_ids to reveal + the `types` wanted. ONLY call after the user confirms they want these contacts, and state the count and cost first (per-contact reveal + 0.5/row export on rows not exported before; already-revealed rows are free). " +
+      "Reveal phone/email for MANY searched leads at once — the bulk version of lead_enrich, and the efficient way to get contacts after a discovery lead_search. " +
+      "COST: (1) Reveal: each contact found is charged at your account's price for that type, the same as lead_enrich; nothing found = 0; contacts already revealed are free. " +
+      "(2) Export row fee: none for leads that came from lead_search, because lead_search already charged for those rows. Rows never exported before (e.g. from a search made outside this connector) cost floor(rows × 0.5) credits, at least 2. Exporting the same rows again is free. " +
+      "Pass search_id + the lead_ids to reveal + the `types` wanted. ONLY call after the user confirms they want these contacts, and state the count and cost first. " + PRICE_SEE + " " +
       "TWO MODES via `types`: " +
       "(a) omit `types` → fast pure export of contacts already revealed — use this to take up to " + String(EXPORT_MAX) + " out at once. " +
       "(b) include `types` → also reveal those contacts for any unrevealed rows (each type charged per lead); keep these calls to " + String(EXPORT_REVEAL_MAX) + " leads or fewer since revealing is slower. " +
       "To export a large set with fresh contacts: reveal in batches of ~" + String(EXPORT_REVEAL_MAX) + " (types set), then do one final export with types omitted to pull everything together. " +
       "Returns COUNTS + a 3-row sample only; the full contacts live behind the search's view_url.",
     readOnlyHint: false,
+    destructiveHint: false,
     inputSchema: {
       type: "object",
       properties: {
@@ -633,14 +693,14 @@ export const TOOLS: ToolDef[] = [
         types: {
           type: "array",
           items: { type: "string", enum: ["phone_no", "email", "work_email"] },
-          description: "OPTIONAL. Contacts to reveal for unrevealed rows before exporting. Omit to export only already-revealed contacts (fast, large batches). Each type is charged per newly-revealed lead.",
+          description: "OPTIONAL. Contacts to reveal for unrevealed rows before exporting. Omit to export only already-revealed contacts (fast, large batches). Each contact found is charged at your account's price for that type.",
         },
       },
       required: ["search_id", "lead_ids"],
     },
     async run(args, { jwt, apiBase }) {
-      const search_id = String(args.search_id ?? "").trim();
-      if (!search_id) throw new Error("search_id is required (from lead_search)");
+      // Checked here, before any backend call, so bad ids are free.
+      const search_id = checkSearchId(args.search_id);
 
       const rawIds = Array.isArray(args.lead_ids) ? args.lead_ids : [];
       const seenId = new Set<string>();
@@ -651,6 +711,7 @@ export const TOOLS: ToolDef[] = [
         if (LINKEDIN_RE.test(id)) {
           throw new Error("lead_ids must be lead `id`s from lead_search, not URLs.");
         }
+        if (!isUuid(id)) throw new Error(MSG_LEAD_ID);
         if (!seenId.has(id)) {
           seenId.add(id);
           lead_ids.push(id);
@@ -720,9 +781,9 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "get_balance",
-    title: "Get credit balance",
+    title: "Check credit balance",
     description:
-      "Check the remaining PeakAI credit balance for the authenticated account. Free — no credits charged.",
+      "Check the remaining PeakAI credit balance, plan, and this account's per-lookup prices (`pricing`: credits per phone, personal email, work email, enrich and reverse lookup found). FREE — no credits charged. Use before a paid call to state its cost.",
     readOnlyHint: true,
     inputSchema: { type: "object", properties: {}, required: [] },
     async run(_args, { jwt, apiBase }) {

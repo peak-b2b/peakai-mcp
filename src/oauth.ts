@@ -7,6 +7,7 @@
 // All session state lives in KV.
 
 import { Hono } from "hono";
+import { redirectUriMatches } from "./validate";
 
 type Env = {
   Bindings: {
@@ -41,6 +42,9 @@ function pickAllowedOrigin(reqOrigin: string | undefined): string | null {
 
 const TEN_MIN = 600;
 const FOURTEEN_DAYS = 60 * 60 * 24 * 14;
+// Refresh tokens live 90 days (Anthropic's directory asks for at least 90).
+// Each refresh issues a new one and retires the old one.
+const NINETY_DAYS = 60 * 60 * 24 * 90;
 
 function rand(n = 32): string {
   const bytes = new Uint8Array(n);
@@ -133,7 +137,9 @@ oauth.get("/oauth/authorize", async (c) => {
   const clientRaw = await c.env.SESSIONS.get(`client:${q.client_id}`);
   if (!clientRaw) return c.text("unknown client_id", 400);
   const client = JSON.parse(clientRaw) as { redirect_uris: string[] };
-  if (client.redirect_uris.length && !client.redirect_uris.includes(q.redirect_uri!)) {
+  // Exact match, except loopback http URIs (Claude Code, local clients),
+  // where the port is ignored.
+  if (client.redirect_uris.length && !redirectUriMatches(client.redirect_uris, q.redirect_uri!)) {
     return c.text("redirect_uri not registered for this client", 400);
   }
 
@@ -208,11 +214,15 @@ oauth.post("/mcp/callback", async (c) => {
 oauth.post("/oauth/token", async (c) => {
   const ct = c.req.header("content-type") ?? "";
   let params: Record<string, string> = {};
-  if (ct.includes("application/json")) {
-    params = (await c.req.json()) as Record<string, string>;
-  } else {
-    const form = await c.req.formData();
-    form.forEach((v, k) => (params[k] = String(v)));
+  try {
+    if (ct.includes("application/json")) {
+      params = (await c.req.json()) as Record<string, string>;
+    } else {
+      const form = await c.req.formData();
+      form.forEach((v, k) => (params[k] = String(v)));
+    }
+  } catch {
+    return c.json({ error: "invalid_request", error_description: "Body must be form-encoded or JSON." }, 400);
   }
 
   if (params.grant_type === "authorization_code") {
@@ -238,14 +248,16 @@ oauth.post("/oauth/token", async (c) => {
 
     const access = `mcp_${rand(24)}`;
     const refresh = `mref_${rand(24)}`;
-    const session = {
+    const session: SessionBlob = {
       nhost_jwt: data.access_token,
       nhost_refresh: data.refresh_token,
       user: data.user,
       client_id: data.client_id,
+      refresh_key: refresh,
+      refresh_expires_at: Math.floor(Date.now() / 1000) + NINETY_DAYS,
     };
     await c.env.SESSIONS.put(`access:${access}`, JSON.stringify(session), { expirationTtl: FOURTEEN_DAYS });
-    await c.env.SESSIONS.put(`refresh:${refresh}`, JSON.stringify(session), { expirationTtl: FOURTEEN_DAYS * 4 });
+    await c.env.SESSIONS.put(`refresh:${refresh}`, JSON.stringify(session), { expirationTtl: NINETY_DAYS });
     return c.json({
       access_token: access,
       token_type: "Bearer",
@@ -255,15 +267,33 @@ oauth.post("/oauth/token", async (c) => {
   }
 
   if (params.grant_type === "refresh_token") {
-    const raw = await c.env.SESSIONS.get(`refresh:${params.refresh_token}`);
+    // Rotation: every refresh retires the presented refresh token and issues a
+    // new one, so a reused or unknown token gets invalid_grant. Tokens issued
+    // on either hostname work on both (they are opaque keys in one KV store).
+    const oldKey = `refresh:${params.refresh_token ?? ""}`;
+    const raw = params.refresh_token ? await c.env.SESSIONS.get(oldKey) : null;
     if (!raw) return c.json({ error: "invalid_grant" }, 400);
-    const session = JSON.parse(raw);
+    const session = JSON.parse(raw) as SessionBlob;
+    // A public client may send its client_id; if it does, it must match.
+    if (params.client_id && session.client_id && params.client_id !== session.client_id) {
+      return c.json({ error: "invalid_grant" }, 400);
+    }
+    await c.env.SESSIONS.delete(oldKey);
+
     const access = `mcp_${rand(24)}`;
-    await c.env.SESSIONS.put(`access:${access}`, JSON.stringify(session), { expirationTtl: FOURTEEN_DAYS });
+    const refresh = `mref_${rand(24)}`;
+    const next: SessionBlob = {
+      ...session,
+      refresh_key: refresh,
+      refresh_expires_at: Math.floor(Date.now() / 1000) + NINETY_DAYS,
+    };
+    await c.env.SESSIONS.put(`access:${access}`, JSON.stringify(next), { expirationTtl: FOURTEEN_DAYS });
+    await c.env.SESSIONS.put(`refresh:${refresh}`, JSON.stringify(next), { expirationTtl: NINETY_DAYS });
     return c.json({
       access_token: access,
       token_type: "Bearer",
       expires_in: FOURTEEN_DAYS,
+      refresh_token: refresh,
     });
   }
 
@@ -283,6 +313,10 @@ interface SessionBlob {
   nhost_refresh: string | null;
   user: unknown;
   client_id: string;
+  /** KV key suffix of the refresh token paired with this session (newer tokens only). */
+  refresh_key?: string;
+  /** Unix seconds when that refresh token expires. */
+  refresh_expires_at?: number;
 }
 
 export async function resolveJwtFromBearer(
@@ -317,6 +351,16 @@ export async function resolveJwtFromBearer(
         await env.SESSIONS.put(`access:${bearer}`, JSON.stringify(session), {
           expirationTtl: 60 * 60 * 24 * 14,
         });
+        // Nhost rotates its refresh token, so the copy kept with our refresh
+        // token goes stale. Keep it in step, or the next OAuth refresh would
+        // hand out a session that can no longer renew itself.
+        if (session.refresh_key && session.refresh_expires_at) {
+          const refreshKey = `refresh:${session.refresh_key}`;
+          const ttl = session.refresh_expires_at - now;
+          if (ttl > 60 && (await env.SESSIONS.get(refreshKey))) {
+            await env.SESSIONS.put(refreshKey, JSON.stringify(session), { expirationTtl: ttl });
+          }
+        }
       }
     }
 

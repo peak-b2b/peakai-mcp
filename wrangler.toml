@@ -11,6 +11,16 @@ compatibility_flags = ["nodejs_compat"]
 pattern = "mcp.linkedinenrich.com"
 custom_domain = true
 
+# Second hostname for the Claude Connectors Directory (domain must match the
+# company). The code already answers on it with host-aware OAuth metadata, but
+# do NOT enable this until the same-zone problem above is solved for it: set
+# PEAKAI_API_BASE_THEPEAKAI (below) to a backend address that is not on the
+# thepeakai.com zone, then uncomment, deploy, and test a real tool call on
+# https://mcp.thepeakai.com/mcp. mcp.linkedinenrich.com keeps working either way.
+# [[routes]]
+# pattern = "mcp.thepeakai.com"
+# custom_domain = true
+
 # Bind a KV namespace for OAuth session storage.
 # Create with: wrangler kv:namespace create SESSIONS
 # Then paste the returned id below.
@@ -23,6 +33,9 @@ preview_id = "86efdad3cf734466a56fc008eca6763c"
 PEAKAI_API_BASE = "https://build.thepeakai.com"
 STUDIO_BASE = "https://studio.thepeakai.com"
 NHOST_AUTH_BASE = "https://yobugvzhlfuxviaptquw.auth.ap-south-1.nhost.run"
+# Backend address used only for requests on mcp.thepeakai.com. Leave unset
+# until it is known; requests then use PEAKAI_API_BASE.
+# PEAKAI_API_BASE_THEPEAKAI = ""
 
 # Secrets (set with `wrangler secret put NAME`):
 #   OAUTH_SIGNING_KEY  — random 32+ byte string for signing OAuth codes/tokens
