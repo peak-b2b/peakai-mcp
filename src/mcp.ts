@@ -5,35 +5,25 @@ import { COMMIT, VERSION } from "./version";
 // This is the single highest-leverage place to shape how the model uses the
 // toolset — keep it tight, imperative, and free of vendor names.
 const SERVER_INSTRUCTIONS = [
-  "PeakAI is a B2B lead-generation and contact-enrichment API. Your job is to run a WORLD-CLASS search: a precise, intent-matched shortlist of the right people, then reveal contacts only for the ones that matter.",
+  "PeakAI is a B2B lead-generation and contact-enrichment API. It finds people and companies, then reveals contact details (phone, personal email, work email) for the people the user picks.",
   "",
-  "HOW BILLING WORKS ON THIS CONNECTOR (read first):",
-  "- A lead search is PAID DISCOVERY: it returns people (name, title, company, location) and charges ceil(rows × 0.5) credits. Default size 10 = 5 credits. No daily limit. It does NOT include phone/email. (Company search is free discovery.)",
-  "- Getting CONTACTS (phone/email) is a SEPARATE paid step, priced per contact: reveal one lead, or reveal many at once. Only reveal the people the user actually wants.",
-  "- Because discovery bills per row, get it RIGHT before running: nail intent and resolve exact filter values first. Preparation is free (list filter values, recall recent searches, check balance); the search itself spends.",
-  "- Keep size small by default (10). Pull more only when the user asks, and state the cost first for anything large (e.g. 50 rows ≈ 25 credits). Check balance if a search may exceed it.",
+  "HOW BILLING WORKS ON THIS CONNECTOR:",
+  "- Free tools: get_balance, search_filters, recent_searches, company_search. They never use credits.",
+  "- lead_search is paid discovery: it returns people (name, title, company, location) and charges ceil(rows returned × 0.5) credits. Default size 10 = 5 credits; at most 25 rows per call. It does NOT include phone or email.",
+  "- Contacts (phone/email) are a separate paid step, charged per contact found: lead_enrich for one lead, export_leads for many. Lookups that find nothing cost 0.",
+  "- Contact prices are set per account. get_balance returns them under `pricing`. State the cost before any large search or bulk reveal.",
   "",
-  "PRINCIPLES OF A GREAT SEARCH:",
-  "- Understand intent before searching. Establish the ideal customer — who, where, what kind of company, and how many — asking a few sharp questions when the request is underspecified. Nail this before spending, since each search bills.",
-  "- Never guess filter values. Resolve exact values first; an invented enum silently matches nothing and still wastes a paid search.",
-  "- Favour precision over volume. Combine constraints so the list is the actual target, not everyone who loosely qualifies. A small, exactly-right list beats a large, vague one — and costs less.",
-  "- Prepare, don't trial-and-error. Use the free preparation tools to get filters exact in one shot rather than re-running paid searches. When the user can point to an ideal person, seed from that profile.",
-  "- Show your work. Surface the exact filters and the credits spent so the outcome is predictable and steerable.",
-  "",
-  "TOOLS:",
-  "- recall recent searches — the user's memory. FREE. Start here to reuse proven targeting.",
-  "- list filter values — exact allowed values. FREE. Consult before filtering by any category/level; never hardcode.",
-  "- lead search — find people (discovery: name/title/company). PAID 0.5/row, default 10. The main discovery action; no contacts.",
-  "- look-alike search — find people resembling a given profile (enriches the anchor, then a paid discovery search).",
-  "- company search — find companies (discovery). FREE. Reach their people by feeding the names into lead search.",
-  "- reveal one lead's contacts — phone/email for a single lead. CHARGED per contact.",
-  "- reveal many at once — phone/email for a batch of leads. CHARGED per contact.",
-  "- check balance — remaining credits. FREE.",
+  "HOW TO GET GOOD RESULTS:",
+  "- Searches match exact filter values. A guessed industry, seniority, function or headcount value matches nothing, so resolve values with search_filters first.",
+  "- Each lead_search is charged, so settle who the user wants (role, location, company type, how many) before running it. Ask when the request is vague.",
+  "- Combining filters gives a smaller, more exact list, and a smaller list costs less.",
+  "- recent_searches holds the user's past searches; reuse one to continue earlier work.",
+  "- lookalike_search finds people similar to one profile the user points to.",
+  "- Show the user the filters used and the credits spent.",
   "",
   "SAFETY:",
-  "- State the credit cost before a large discovery search or any bulk reveal; small default searches may run directly.",
   "- Reveal contacts only for the specific leads the user wants, not the whole search.",
-  "- The profile-lookup tools take a real profile URL; lead tools take ids from search results, never URLs.",
+  "- Profile tools take a real LinkedIn profile URL; lead tools take ids from search results, never URLs.",
 ].join("\n");
 
 interface JsonRpcReq {
@@ -54,6 +44,9 @@ export async function handleMcp(
   req: JsonRpcReq,
   ctx: { jwt: string; apiBase: string },
 ): Promise<unknown> {
+  if (!req || typeof req !== "object" || Array.isArray(req) || typeof req.method !== "string") {
+    return err((req as any)?.id ?? null, -32600, "Invalid request: send one JSON-RPC 2.0 object with a method.");
+  }
   const { id, method, params } = req;
 
   switch (method) {
@@ -75,7 +68,11 @@ export async function handleMcp(
           title: t.title,
           description: t.description,
           inputSchema: t.inputSchema,
-          annotations: { readOnlyHint: t.readOnlyHint },
+          annotations: {
+            title: t.title,
+            readOnlyHint: t.readOnlyHint,
+            ...(t.destructiveHint !== undefined ? { destructiveHint: t.destructiveHint } : {}),
+          },
         })),
       });
 
