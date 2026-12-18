@@ -8,11 +8,9 @@ type Env = {
   Bindings: {
     PEAKAI_API_BASE: string;
     /**
-     * Optional. Backend base URL to use for requests that arrive on
-     * mcp.thepeakai.com. That host sits on the same Cloudflare zone as
-     * build.thepeakai.com, and a same-zone call from a worker mis-routes (see
-     * wrangler.toml), so this must be an address on another zone, or the
-     * backend's direct origin. Unset = PEAKAI_API_BASE for every host.
+     * Optional. Backend base URL for requests that arrive on
+     * mcp.thepeakai.com. Not needed while global_fetch_strictly_public is on
+     * (see wrangler.toml). Unset = PEAKAI_API_BASE for every host.
      */
     PEAKAI_API_BASE_THEPEAKAI?: string;
     STUDIO_BASE: string;
