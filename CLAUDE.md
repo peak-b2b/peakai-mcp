@@ -8,4 +8,4 @@
   - `npm run release:major` for breaking changes (2.2.0 -> 3.0.0)
 - `package.json` is the only place the version lives. `src/version.ts` reads it for `/healthz`, `GET /mcp` and the MCP `serverInfo`.
 - Deploy with `npm run deploy`. It bakes the short git commit in, so `https://mcp.linkedinenrich.com/healthz` shows what is live, e.g. `{"ok":true,"version":"2.1.1","commit":"abc1234"}`. A bare `wrangler deploy` works but shows `"commit":"unknown"`.
-- Main does not auto-deploy. Nothing goes live without Bob's ok.
+- Cloudflare Workers Builds deploys main automatically on every merge, running `npm run deploy`. So merging a PR puts it live. Nothing merges without Bob's ok.
