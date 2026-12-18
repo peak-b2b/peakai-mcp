@@ -1,25 +1,24 @@
 name = "peakai-mcp"
 main = "src/index.ts"
 compatibility_date = "2026-04-01"
-compatibility_flags = ["nodejs_compat"]
+# global_fetch_strictly_public: outbound fetch() goes through Cloudflare's
+# public front door, the same path a call from another zone takes. Without it,
+# a call from mcp.thepeakai.com to build.thepeakai.com (same zone) skips that
+# path and goes straight to the zone's origin, which is what broke the second
+# hostname before. Calls from mcp.linkedinenrich.com already go this way, so
+# nothing changes for it.
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 
-# Connector custom domain. On a different zone than build.thepeakai.com on
-# purpose: a worker calling a same-zone worker-fronted hostname mis-routes, so
-# mcp.thepeakai.com could not reach the backend. linkedinenrich.com is a
-# separate zone, so the outbound call to build.thepeakai.com routes normally.
+# Connector custom domains. mcp.linkedinenrich.com is the original. mcp.thepeakai.com
+# is the company domain the Claude Connectors Directory wants. Both serve the
+# same worker; OAuth metadata is built from the request host.
 [[routes]]
 pattern = "mcp.linkedinenrich.com"
 custom_domain = true
 
-# Second hostname for the Claude Connectors Directory (domain must match the
-# company). The code already answers on it with host-aware OAuth metadata, but
-# do NOT enable this until the same-zone problem above is solved for it: set
-# PEAKAI_API_BASE_THEPEAKAI (below) to a backend address that is not on the
-# thepeakai.com zone, then uncomment, deploy, and test a real tool call on
-# https://mcp.thepeakai.com/mcp. mcp.linkedinenrich.com keeps working either way.
-# [[routes]]
-# pattern = "mcp.thepeakai.com"
-# custom_domain = true
+[[routes]]
+pattern = "mcp.thepeakai.com"
+custom_domain = true
 
 # Bind a KV namespace for OAuth session storage.
 # Create with: wrangler kv:namespace create SESSIONS
@@ -33,8 +32,8 @@ preview_id = "86efdad3cf734466a56fc008eca6763c"
 PEAKAI_API_BASE = "https://build.thepeakai.com"
 STUDIO_BASE = "https://studio.thepeakai.com"
 NHOST_AUTH_BASE = "https://yobugvzhlfuxviaptquw.auth.ap-south-1.nhost.run"
-# Backend address used only for requests on mcp.thepeakai.com. Leave unset
-# until it is known; requests then use PEAKAI_API_BASE.
+# Optional backend address used only for requests on mcp.thepeakai.com.
+# Unset: every host uses PEAKAI_API_BASE.
 # PEAKAI_API_BASE_THEPEAKAI = ""
 
 # Secrets (set with `wrangler secret put NAME`):
