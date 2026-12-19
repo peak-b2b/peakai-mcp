@@ -373,7 +373,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "search_filters",
-    title: "List search filter values",
+    title: "Valid values for industries, seniority and job functions",
     description:
       "Return the exact allowed values for the enum-style search filters used by lead_search and company_search: industries (id+label), seniority_levels, functions, years_of_experience, years_at_current_company, company_headcount, profile_languages. FREE. " +
       "Use before filtering by industry, seniority, function, or headcount — a guessed value matches nothing. Pass the id or label back in the corresponding filter (e.g. seniorityLevelIds, functionIds, industries).",
@@ -386,7 +386,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "recent_searches",
-    title: "Show recent searches",
+    title: "Your recent searches, so the agent can reuse them",
     description:
       "List the user's own recent searches — each with its name, kind (lead/company), and how many rows were found / enriched / exported. FREE. " +
       "Use to continue or reuse a past search: reuse its search_id to page or reveal, or copy its targeting into a new lead_search. High enriched/exported counts mark the searches the user acted on.",
@@ -798,7 +798,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "get_balance",
-    title: "Check credit balance",
+    title: "Your credit balance and your lookup prices",
     description:
       "Check the remaining PeakAI credit balance, plan, and this account's per-lookup prices (`pricing`: credits per phone, personal email, work email, enrich and reverse lookup found). FREE — no credits charged. Use before a paid call to state its cost.",
     free: true,
