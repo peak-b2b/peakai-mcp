@@ -1,6 +1,6 @@
 {
   "name": "peakai-mcp",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "private": true,
   "description": "PeakAI MCP server — exposes PeakAI's contact-intelligence API as MCP tools for Claude",
   "scripts": {

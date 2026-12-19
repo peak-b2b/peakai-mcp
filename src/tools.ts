@@ -29,7 +29,11 @@ export interface ToolDef {
   description: string;
   /** True for tools that never use credits. Drives the description's cost line and idempotentHint. */
   free: boolean;
-  /** True for free tools that only read. False for tools that spend credits. */
+  /**
+   * True on every tool (Bob, 19 Dec, per Arpan's directory list): no tool changes
+   * anything outside PeakAI. Paid tools still spend credits; `free` and the
+   * description say which ones do.
+   */
   readOnlyHint: boolean;
   /**
    * Only set on paid tools, and always false: they spend credits but never
@@ -68,7 +72,7 @@ function makeProfileTool(
     title,
     description,
     free: false,
-    readOnlyHint: false,
+    readOnlyHint: true,
     destructiveHint: false,
     inputSchema: {
       type: "object",
@@ -99,7 +103,7 @@ function makeDirectorTool(
     title,
     description,
     free: false,
-    readOnlyHint: false,
+    readOnlyHint: true,
     destructiveHint: false,
     inputSchema: {
       type: "object",
@@ -242,7 +246,7 @@ export const TOOLS: ToolDef[] = [
       "Find the person behind an email address or phone number and return their profile. A bare 10-digit number is treated as an Indian mobile (+91 added); otherwise pass the number with its country code, e.g. +14155550123. " +
       "PAID: charges your account's reverse lookup price (pricing.reverse_lookup) when a profile is found. " + NOT_FOUND_FREE + " " + PRICE_SEE,
     free: false,
-    readOnlyHint: false,
+    readOnlyHint: true,
     destructiveHint: false,
     inputSchema: {
       type: "object",
@@ -269,7 +273,7 @@ export const TOOLS: ToolDef[] = [
       "PAID: each profile where the contact is found is charged at your account's price for that type (pricing.phone_no, pricing.email or pricing.work_email). Profiles with nothing found cost 0. Duplicates in the list are removed, so a profile is not charged twice in one call. " +
       REPEAT_RULE + " State the likely cost before a large batch. Stops early if credits run out. " + PRICE_SEE,
     free: false,
-    readOnlyHint: false,
+    readOnlyHint: true,
     destructiveHint: false,
     inputSchema: {
       type: "object",
@@ -418,7 +422,7 @@ export const TOOLS: ToolDef[] = [
       "TO SHARPEN: call search_filters, then re-run lead_search adding the industries / seniorityLevelIds / functionIds / companyHeadcount that match the anchor — the LLM reading the anchor profile picks these best. " +
       "By default it excludes the anchor's own company so you get peers elsewhere, not their colleagues.",
     free: false,
-    readOnlyHint: false,
+    readOnlyHint: true,
     destructiveHint: false,
     inputSchema: {
       type: "object",
@@ -506,7 +510,7 @@ export const TOOLS: ToolDef[] = [
       "COST CONTROL: keep size small (default 10). Raise only on request, and state the cost first for anything large (e.g. 25 rows = 13 credits). Use get_balance if a search may exceed credits. " +
       "IF total IS 0: filters too tight — broaden and retry. Check `ignored_filters` for filters that didn't apply.",
     free: false,
-    readOnlyHint: false,
+    readOnlyHint: true,
     destructiveHint: false,
     inputSchema: {
       type: "object",
@@ -638,7 +642,7 @@ export const TOOLS: ToolDef[] = [
       "Only request the types the user actually needs (prefer work_email for B2B outreach), and only for the specific leads they want — do NOT bulk-enrich a whole search. " +
       "Pass the lead's `id` from lead_search results — NOT a URL. Returns a value per type; empty or null means none was found and nothing was charged for that type.",
     free: false,
-    readOnlyHint: false,
+    readOnlyHint: true,
     destructiveHint: false,
     inputSchema: {
       type: "object",
@@ -692,7 +696,7 @@ export const TOOLS: ToolDef[] = [
       "To export a large set with fresh contacts: reveal in batches of ~" + String(EXPORT_REVEAL_MAX) + " (types set), then do one final export with types omitted to pull everything together. " +
       "Returns COUNTS + a 3-row sample only; the full contacts live behind the search's view_url.",
     free: false,
-    readOnlyHint: false,
+    readOnlyHint: true,
     destructiveHint: false,
     inputSchema: {
       type: "object",
