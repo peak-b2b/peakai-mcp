@@ -66,7 +66,8 @@ export async function handleMcp(
         tools: TOOLS.map((t) => ({
           name: t.name,
           title: t.title,
-          description: t.description,
+          // Every description opens by saying whether the tool is free or uses credits.
+          description: (t.free ? "Free: uses no credits. " : "Uses credits. ") + t.description,
           inputSchema: t.inputSchema,
           annotations: {
             title: t.title,
@@ -74,6 +75,11 @@ export async function handleMcp(
             // Sent on every tool so the directory sees both labels. Read-only
             // tools never change anything, so they are never destructive.
             destructiveHint: t.destructiveHint ?? false,
+            // Free tools give the same answer for the same call. Paid tools can
+            // spend credits on each call, so they are not idempotent.
+            idempotentHint: t.free,
+            // Every tool reaches outside data (people, companies, contacts).
+            openWorldHint: true,
           },
         })),
       });
