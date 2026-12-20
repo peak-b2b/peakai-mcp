@@ -65,7 +65,7 @@ export function stripPersonal(value: unknown): unknown {
 }
 
 /** Keeps personal email fields only when the call asked for them. */
-function personalOnlyIfAsked(args: Record<string, unknown>, out: unknown): unknown {
+function personalOnlyIfAsked(out: unknown, args: Record<string, unknown>): unknown {
   const types = Array.isArray(args.types) ? args.types : [args.type];
   return types.includes("email") ? out : stripPersonal(out);
 }
