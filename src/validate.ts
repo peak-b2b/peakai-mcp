@@ -152,10 +152,27 @@ export const ALLOWED_HOSTS = new Set([
   "127.0.0.1",
 ]);
 
+/**
+ * Hostnames that serve the directory version (fewer tools, work contacts only;
+ * see src/directory.ts). Empty until the directory address is chosen and its
+ * route is added in wrangler.toml, so nothing changes for current users.
+ */
+export const DIRECTORY_HOSTS = new Set<string>([]);
+
 export function hostAllowed(url: string): boolean {
   try {
-    return ALLOWED_HOSTS.has(new URL(url).hostname);
+    const host = new URL(url).hostname;
+    return ALLOWED_HOSTS.has(host) || DIRECTORY_HOSTS.has(host);
   } catch {
     return false;
+  }
+}
+
+/** Which tool list a request gets: the directory version on its own host, else the full list. */
+export function profileForUrl(url: string): "full" | "directory" {
+  try {
+    return DIRECTORY_HOSTS.has(new URL(url).hostname) ? "directory" : "full";
+  } catch {
+    return "full";
   }
 }

@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { handleMcp } from "./mcp";
 import { oauth, resolveJwtFromBearer } from "./oauth";
 import { COMMIT, VERSION } from "./version";
-import { hostAllowed } from "./validate";
+import { hostAllowed, profileForUrl } from "./validate";
 
 type Env = {
   Bindings: {
@@ -150,7 +150,11 @@ app.post("/mcp", async (c) => {
       },
     );
   }
-  const result = await handleMcp(body as any, { jwt, apiBase: apiBaseFor(c.env, c.req.url) });
+  const result = await handleMcp(
+    body as any,
+    { jwt, apiBase: apiBaseFor(c.env, c.req.url) },
+    profileForUrl(c.req.url),
+  );
 
   const corsOrigin = pickOrigin(c.req.raw);
   if (result === null) {

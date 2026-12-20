@@ -1,0 +1,253 @@
+import { TOOLS_BY_NAME, type ToolDef } from "./tools";
+
+/**
+ * Directory version of the tool list: the one we submit to Claude's connector
+ * directory. Same server, same billing, same backend calls; fewer tools and
+ * stricter outputs. The full 16-tool list keeps running for custom-connector
+ * users.
+ *
+ * Built from the directory's 16 Dec rejection notes (see directory/REVIEW.md):
+ *  1. Descriptions say what a tool does and when it helps. They never tell the
+ *     model to call another tool first.
+ *  2. Every tool that saves a search or spends credits says so, and is not
+ *     marked read-only.
+ *  3. Listing copy carries data sources and opt-out (directory/LISTING.md).
+ *  4. Business contact details only: work email by default, a mobile number
+ *     only when the user asks for one. No personal email anywhere.
+ *  5. No reverse lookup (phone or email in, person out) and no person lookup
+ *     that returns a profile.
+ *  6. No full profiles: enrich_profile is not in this list, and look-alike
+ *     search returns no anchor profile details beyond name, title and company.
+ */
+
+/** Contact types allowed in this version. "email" (personal) is never allowed. */
+const DIRECTORY_TYPES = ["work_email", "phone_no"] as const;
+const PERSONAL_KEYS = ["email", "personal_email", "personal_emails"];
+
+const COST_PAID =
+  "Uses credits: each contact found is charged at your account's price for that type; nothing found costs 0.";
+
+type Override = {
+  title?: string;
+  description: string;
+  /** Paid tools that save a search or spend credits: not read-only. */
+  readOnly: boolean;
+  inputSchema?: ToolDef["inputSchema"];
+  /** Rewrites args before the shared run (e.g. defaults, type limits). */
+  args?: (args: Record<string, unknown>) => Record<string, unknown>;
+  /** Trims the result before it goes back to the model. */
+  result?: (out: unknown) => unknown;
+};
+
+function onlyDirectoryTypes(raw: unknown, fallback: string[]): string[] {
+  const list = Array.isArray(raw) ? raw.map((t) => String(t ?? "").trim()) : [];
+  const bad = list.filter((t) => t && !(DIRECTORY_TYPES as readonly string[]).includes(t));
+  if (bad.length) {
+    throw new Error(`types can only be work_email or phone_no (got: ${bad.join(", ")}).`);
+  }
+  const kept = list.filter(Boolean);
+  return kept.length ? kept : fallback;
+}
+
+/** Removes personal email fields at any depth. Adds nothing. */
+export function stripPersonal(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripPersonal);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (PERSONAL_KEYS.includes(k)) continue;
+      out[k] = stripPersonal(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+const typesSchema = (desc: string) => ({
+  type: "array",
+  items: { type: "string", enum: [...DIRECTORY_TYPES] },
+  description: desc,
+});
+
+const OVERRIDES: Record<string, Override> = {
+  get_balance: {
+    description:
+      "Shows the account's remaining PeakAI credits, plan and the credit price of each lookup type. Free, uses no credits. Helps when the user asks about their balance or what a lookup costs.",
+    readOnly: true,
+  },
+  search_filters: {
+    description:
+      "Lists the exact values that people and company search accept for industry, seniority, job function, years of experience and company size. Free, uses no credits. Helps when the user's request names one of these and the exact value is not known.",
+    readOnly: true,
+  },
+  recent_searches: {
+    description:
+      "Lists the user's own recent people and company searches, with how many results each found. Free, uses no credits. Helps when the user wants to continue or repeat an earlier search.",
+    readOnly: true,
+  },
+  company_search: {
+    description:
+      "Finds companies by industry, location, company size or keyword, and returns name, industry, location and size band. Free, uses no credits. Saves the search to the user's history so it can be continued with the same search_id.",
+    readOnly: true,
+  },
+  lead_search: {
+    description:
+      "Finds business contacts by job title, seniority, job function, company, location, industry or company size. Returns name, title, company and location for each person, without contact details. " +
+      "Uses credits: 0.5 credits per row returned, rounded up (10 rows = 5 credits, at most 25 rows per call). Saves the search to the user's history. " +
+      "For more rows, pass the same search_id with the next page number.",
+    readOnly: false,
+  },
+  lookalike_search: {
+    description:
+      "Finds business contacts similar to one person, given that person's profile URL: same kind of role and location, by default at other companies. " +
+      "Uses credits, in two parts: the starting profile is looked up at the account's enrich price (0 if not found), then the search costs 0.5 credits per row returned, rounded up. Saves the search to the user's history.",
+    readOnly: false,
+    result: (out) => {
+      if (!out || typeof out !== "object") return out;
+      const o = out as Record<string, unknown>;
+      const a = (o.anchor ?? {}) as Record<string, unknown>;
+      // Name, title and company only: no headline or location of the person.
+      return stripPersonal({ ...o, anchor: { name: a.name, title: a.title, company: a.company } });
+    },
+  },
+  lead_enrich: {
+    title: "Get work contact for a lead",
+    description:
+      "Gets the work email for one person from a people search result, and their mobile number only when the user asks for it. " +
+      COST_PAID + " A search result id is the input, not a URL.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        lead_id: { type: "string", description: "The id of a person from a people search result." },
+        types: typesSchema(
+          "Which contact details to get: work_email (default) and, only when the user asks for a phone number, phone_no.",
+        ),
+      },
+      required: ["lead_id"],
+    },
+    args: (args) => ({ ...args, types: onlyDirectoryTypes(args.types, ["work_email"]) }),
+    result: stripPersonal,
+  },
+  export_leads: {
+    title: "Export work contacts for leads",
+    description:
+      "Exports many people from one search with their work email and, only when the user asks for phone numbers, their mobile number. " +
+      COST_PAID + " Rows that were never exported before also cost 0.5 credits each (at least 2); people found through people search carry no export fee, and exporting the same rows again is free. " +
+      "Returns counts and a short sample; the full list is saved on the search.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        search_id: { type: "string", description: "The search_id of a people search." },
+        lead_ids: {
+          type: "array",
+          items: { type: "string" },
+          description: "Ids of people from that search (1–1000). Duplicates are removed.",
+        },
+        types: typesSchema(
+          "Contact details to get for rows that don't have them yet: work_email and, only when the user asks for phone numbers, phone_no. Leave out to export details already found (free).",
+        ),
+      },
+      required: ["search_id", "lead_ids"],
+    },
+    args: (args) =>
+      Array.isArray(args.types) && args.types.length ? { ...args, types: onlyDirectoryTypes(args.types, []) } : args,
+    result: stripPersonal,
+  },
+  find_work_email: {
+    description:
+      "Finds the work email of a known business contact from their profile URL. " +
+      COST_PAID,
+    readOnly: false,
+  },
+  find_phone: {
+    title: "Find mobile number",
+    description:
+      "Finds the mobile (direct-dial) number of a known business contact from their profile URL, for when the user asks to call someone. " +
+      COST_PAID,
+    readOnly: false,
+  },
+  bulk_lookup: {
+    title: "Bulk work contact lookup",
+    description:
+      "Finds the work email, or the mobile number when the user asks for phone numbers, for a list of up to 250 profile URLs in one call, and returns a short summary. " +
+      COST_PAID + " Duplicates in the list are removed, so no profile is charged twice in one call.",
+    readOnly: false,
+    inputSchema: {
+      type: "object",
+      properties: {
+        type: {
+          type: "string",
+          enum: [...DIRECTORY_TYPES],
+          description: "work_email, or phone_no when the user asks for phone numbers.",
+        },
+        profile_urls: {
+          type: "array",
+          items: { type: "string" },
+          description: "Profile URLs (1–250). Duplicates are removed.",
+        },
+      },
+      required: ["type", "profile_urls"],
+    },
+    args: (args) => {
+      const t = String(args.type ?? "");
+      if (!(DIRECTORY_TYPES as readonly string[]).includes(t)) {
+        throw new Error("type can only be work_email or phone_no.");
+      }
+      return args;
+    },
+    result: stripPersonal,
+  },
+};
+
+/** Tools left out of the directory version, and why (for the PR and REVIEW.md). */
+export const DIRECTORY_EXCLUDED: Record<string, string> = {
+  find_personal_email: "personal email (note 4)",
+  reverse_lookup: "phone or email in, person out (note 5)",
+  enrich_profile: "returns a full profile (notes 5 and 6)",
+  find_director_phone: "person lookup by DIN, likely flagged (note 5)",
+  find_director_email: "person lookup by DIN, likely flagged (note 5)",
+};
+
+/**
+ * The full list's results carry a `note` with next-step tips that name other
+ * tools ("run lead_search with..."). The directory version leaves those out, so
+ * nothing it returns steers the model to calls the user didn't ask for.
+ */
+function dropNote(out: unknown): unknown {
+  if (!out || typeof out !== "object" || Array.isArray(out)) return out;
+  const { note: _note, ...rest } = out as Record<string, unknown>;
+  return rest;
+}
+
+function build(name: string, o: Override): ToolDef {
+  const base = TOOLS_BY_NAME.get(name);
+  if (!base) throw new Error(`directory: unknown tool ${name}`);
+  return {
+    ...base,
+    title: o.title ?? base.title,
+    description: o.description,
+    readOnlyHint: o.readOnly,
+    destructiveHint: false,
+    inputSchema: o.inputSchema ?? base.inputSchema,
+    async run(args, ctx) {
+      const a = o.args ? o.args(args) : args;
+      const out = dropNote(await base.run(a, ctx));
+      return o.result ? o.result(out) : out;
+    },
+  };
+}
+
+export const DIRECTORY_TOOLS: ToolDef[] = Object.entries(OVERRIDES).map(([name, o]) => build(name, o));
+export const DIRECTORY_TOOLS_BY_NAME = new Map(DIRECTORY_TOOLS.map((t) => [t.name, t]));
+
+export const DIRECTORY_INSTRUCTIONS = [
+  "PeakAI finds business contacts and companies, and gets work contact details for the people the user picks.",
+  "",
+  "- Free: balance, search filter values, recent searches and company search.",
+  "- Uses credits: people search (0.5 credits per row returned, rounded up), look-alike search, and each work email or mobile number found. Lookups that find nothing cost 0.",
+  "- People search and look-alike search save the search to the user's history.",
+  "- Work email is the default contact detail. Mobile numbers are returned only when the user asks for a phone number.",
+  "- Personal emails, reverse lookups and full profiles are not available in this version.",
+].join("\n");

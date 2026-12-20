@@ -1,0 +1,48 @@
+# PeakAI: directory version listing
+
+For the Claude Connectors Directory submission of the directory version
+(src/directory.ts). The full 16-tool server stays available as a custom
+connector at https://mcp.thepeakai.com/mcp.
+
+## Server URL
+
+## Name
+PeakAI
+
+## One-line description
+Find business contacts and their verified work emails, right inside Claude.
+
+## Short description
+PeakAI helps sales and recruiting teams reach the right people. Search for business contacts by role, seniority, industry, location and company size, or search companies, then get the work email of the people you pick. A mobile number is returned only when you ask for one. Searching companies, listing filters and checking your balance are free. People search, look-alike search and each contact found use your PeakAI credits; lookups that find nothing cost 0. People search and look-alike search save the search to your history. Sign in with your PeakAI account to connect.
+
+## What it reads and writes
+- Reads: company and business contact data, your balance and your past searches.
+- Writes: people search, look-alike search and exports save searches to your PeakAI history, and paid lookups spend your credits.
+- Not available in this version: personal emails, reverse lookups (phone or email in, person out) and full profiles.
+
+## Where the data comes from
+
+## Legal basis
+
+## Removal (opt-out)
+Anyone can ask for their contact details to be removed at https://thepeakai.com/data-deletion. PeakAI confirms the request by email and deletes the data within 30 days.
+
+## Example prompts
+1. Find heads of sales at fintech companies in Bangalore.
+2. Find 10 SaaS companies in Germany with 51-200 employees.
+3. Get the work email for the VP Marketing at Freshworks.
+4. Get the mobile number for this contact so I can call them.
+5. How many credits do I have left?
+
+## Links
+- Privacy policy: https://thepeakai.com/privacy
+- Data removal: https://thepeakai.com/data-deletion
+- Support email: support@thepeakai.com
+- Website: https://thepeakai.com
+
+## Logo
+- peakai-logo.svg and peakai-logo-512.png in this folder.
+
+## Tools (11)
+Free: get_balance, search_filters, recent_searches, company_search.
+Use credits: lead_search, lookalike_search, lead_enrich, export_leads, find_work_email, find_phone, bulk_lookup.
