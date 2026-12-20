@@ -22,6 +22,9 @@ PeakAI helps sales and recruiting teams reach the right people. Search for busin
 - Not available in this version: reverse lookups (phone or email in, person out) and full profiles.
 
 ## Where the data comes from
+Contact information revealed through our tool is fetched from third-party or publicly available data sources on a best-effort basis.
+
+(Word for word from https://thepeakai.com/privacy, section 4, as of 20 Dec 2026.)
 
 ## Legal basis
 
