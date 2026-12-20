@@ -1,4 +1,8 @@
-import { TOOLS, TOOLS_BY_NAME } from "./tools";
+import { TOOLS, TOOLS_BY_NAME, type ToolDef } from "./tools";
+import { DIRECTORY_INSTRUCTIONS, DIRECTORY_TOOLS, DIRECTORY_TOOLS_BY_NAME } from "./directory";
+
+/** full: all 16 tools (custom connector). directory: the listed version. */
+export type Profile = "full" | "directory";
 import { COMMIT, VERSION } from "./version";
 
 // Server-level guidance surfaced to the connecting agent on `initialize`.
@@ -43,7 +47,11 @@ function err(id: any, code: number, message: string) {
 export async function handleMcp(
   req: JsonRpcReq,
   ctx: { jwt: string; apiBase: string },
+  profile: Profile = "full",
 ): Promise<unknown> {
+  const tools: ToolDef[] = profile === "directory" ? DIRECTORY_TOOLS : TOOLS;
+  const toolsByName = profile === "directory" ? DIRECTORY_TOOLS_BY_NAME : TOOLS_BY_NAME;
+  const instructions = profile === "directory" ? DIRECTORY_INSTRUCTIONS : SERVER_INSTRUCTIONS;
   if (!req || typeof req !== "object" || Array.isArray(req) || typeof req.method !== "string") {
     return err((req as any)?.id ?? null, -32600, "Invalid request: send one JSON-RPC 2.0 object with a method.");
   }
@@ -55,7 +63,7 @@ export async function handleMcp(
         protocolVersion: "2025-06-18",
         capabilities: { tools: {} },
         serverInfo: { name: "peakai-mcp", version: `${VERSION}+${COMMIT}` },
-        instructions: SERVER_INSTRUCTIONS,
+        instructions,
       });
 
     case "notifications/initialized":
@@ -63,11 +71,14 @@ export async function handleMcp(
 
     case "tools/list":
       return ok(id, {
-        tools: TOOLS.map((t) => ({
+        tools: tools.map((t) => ({
           name: t.name,
           title: t.title,
           // Every description opens by saying whether the tool is free or uses credits.
-          description: (t.free ? "Free: uses no credits. " : "Uses credits. ") + t.description,
+          // Full list: every description opens with free or credits. Directory
+          // descriptions already say it in their own words.
+          description:
+            profile === "directory" ? t.description : (t.free ? "Free: uses no credits. " : "Uses credits. ") + t.description,
           inputSchema: t.inputSchema,
           annotations: {
             title: t.title,
@@ -87,7 +98,7 @@ export async function handleMcp(
     case "tools/call": {
       const name = params?.name as string;
       const args = (params?.arguments ?? {}) as Record<string, unknown>;
-      const tool = TOOLS_BY_NAME.get(name);
+      const tool = toolsByName.get(name);
       if (!tool) return err(id, -32601, `Unknown tool: ${name}`);
       try {
         const data = await tool.run(args, ctx);

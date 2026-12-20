@@ -152,10 +152,27 @@ export const ALLOWED_HOSTS = new Set([
   "127.0.0.1",
 ]);
 
+/**
+ * Hostnames that serve the directory version (see src/directory.ts). Bob's
+ * call (20 Dec): mcp.thepeakai.com is the address listed in Claude's
+ * directory. The full 16-tool list stays on mcp.linkedinenrich.com.
+ */
+export const DIRECTORY_HOSTS = new Set<string>(["mcp.thepeakai.com"]);
+
 export function hostAllowed(url: string): boolean {
   try {
-    return ALLOWED_HOSTS.has(new URL(url).hostname);
+    const host = new URL(url).hostname;
+    return ALLOWED_HOSTS.has(host) || DIRECTORY_HOSTS.has(host);
   } catch {
     return false;
+  }
+}
+
+/** Which tool list a request gets: the directory version on its own host, else the full list. */
+export function profileForUrl(url: string): "full" | "directory" {
+  try {
+    return DIRECTORY_HOSTS.has(new URL(url).hostname) ? "directory" : "full";
+  } catch {
+    return "full";
   }
 }
