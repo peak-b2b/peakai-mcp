@@ -164,7 +164,7 @@ const OVERRIDES: Record<string, Override> = {
   find_phone: {
     title: "Find mobile number",
     description:
-      "Finds the mobile (direct-dial) number of a known business contact from their profile URL, for when the user asks to call someone. " +
+      "Finds the mobile (direct-dial) number of a known business contact from their profile URL. Only for when the user asks for a phone number. " +
       COST_PAID,
     readOnly: false,
   },
