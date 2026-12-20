@@ -1,9 +1,9 @@
 # PeakAI: Claude Connectors Directory listing
 
-Text and files for the directory submission form. Logo files are in this folder.
+Listing text for the full 16-tool server (custom connector). The version submitted to the directory is in DIRECTORY_LISTING.md. Logo files are in this folder.
 
 ## Server URL
-https://mcp.thepeakai.com/mcp
+https://mcp.linkedinenrich.com/mcp
 
 ## Name
 PeakAI

@@ -2,9 +2,10 @@
 
 For the Claude Connectors Directory submission of the directory version
 (src/directory.ts). The full 16-tool server stays available as a custom
-connector at https://mcp.thepeakai.com/mcp.
+connector at https://mcp.linkedinenrich.com/mcp.
 
 ## Server URL
+https://mcp.thepeakai.com/mcp
 
 ## Name
 PeakAI
@@ -13,12 +14,12 @@ PeakAI
 Find business contacts and their verified work emails, right inside Claude.
 
 ## Short description
-PeakAI helps sales and recruiting teams reach the right people. Search for business contacts by role, seniority, industry, location and company size, or search companies, then get the work email of the people you pick. A mobile number is returned only when you ask for one. Searching companies, listing filters and checking your balance are free. People search, look-alike search and each contact found use your PeakAI credits; lookups that find nothing cost 0. People search and look-alike search save the search to your history. Sign in with your PeakAI account to connect.
+PeakAI helps sales and recruiting teams reach the right people. Search for business contacts by role, seniority, industry, location and company size, or search companies, then get the work email of the people you pick. A mobile number or personal email is returned only when you ask for one. Searching companies, listing filters and checking your balance are free. People search, look-alike search and each contact found use your PeakAI credits; lookups that find nothing cost 0. People search and look-alike search save the search to your history. Sign in with your PeakAI account to connect.
 
 ## What it reads and writes
 - Reads: company and business contact data, your balance and your past searches.
 - Writes: people search, look-alike search and exports save searches to your PeakAI history, and paid lookups spend your credits.
-- Not available in this version: personal emails, reverse lookups (phone or email in, person out) and full profiles.
+- Not available in this version: reverse lookups (phone or email in, person out) and full profiles.
 
 ## Where the data comes from
 
@@ -43,6 +44,6 @@ Anyone can ask for their contact details to be removed at https://thepeakai.com/
 ## Logo
 - peakai-logo.svg and peakai-logo-512.png in this folder.
 
-## Tools (11)
+## Tools (12)
 Free: get_balance, search_filters, recent_searches, company_search.
-Use credits: lead_search, lookalike_search, lead_enrich, export_leads, find_work_email, find_phone, bulk_lookup.
+Use credits: lead_search, lookalike_search, lead_enrich, export_leads, find_work_email, find_phone, find_personal_email, bulk_lookup.

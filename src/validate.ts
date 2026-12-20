@@ -153,11 +153,11 @@ export const ALLOWED_HOSTS = new Set([
 ]);
 
 /**
- * Hostnames that serve the directory version (fewer tools, work contacts only;
- * see src/directory.ts). Empty until the directory address is chosen and its
- * route is added in wrangler.toml, so nothing changes for current users.
+ * Hostnames that serve the directory version (see src/directory.ts). Bob's
+ * call (20 Dec): mcp.thepeakai.com is the address listed in Claude's
+ * directory. The full 16-tool list stays on mcp.linkedinenrich.com.
  */
-export const DIRECTORY_HOSTS = new Set<string>([]);
+export const DIRECTORY_HOSTS = new Set<string>(["mcp.thepeakai.com"]);
 
 export function hostAllowed(url: string): boolean {
   try {
