@@ -1,4 +1,6 @@
 import {
+  BackendError,
+  MCP_NOT_IN_PLAN,
   callExtractor,
   getCredits,
   getFilterOptions,
@@ -347,6 +349,15 @@ export const TOOLS: ToolDef[] = [
           }
         } catch (e: unknown) {
           const message = e instanceof Error ? e.message : String(e);
+          if (e instanceof BackendError && e.code === MCP_NOT_IN_PLAN) {
+            // Every other profile would be refused too. Nothing looked up yet:
+            // answer with the refusal itself. Otherwise keep the paid results.
+            if (found + not_found === 0) throw e;
+            aborted = "not_in_plan";
+            errors++;
+            results.push({ profile_url, status: "error", message });
+            break;
+          }
           if (message.includes("Not enough credits")) {
             aborted = "out_of_credits";
             break;

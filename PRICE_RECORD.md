@@ -27,5 +27,5 @@ for the same contact and type in the last 28 days. DIN lookups have no repeat di
 
 Mismatches to check:
 - Director phone: website page says 7, Arpan measured 10, code default is 5. It is a per account price.
-- /api/balance does not return DIN prices, so tool descriptions can't show them per account yet (backend change).
+- The balance endpoint does not return DIN prices, so tool descriptions can't show them per account yet (backend change).
 - lead_search charges on every returned row. Fetching the same page again may charge again (not tested live).

@@ -78,6 +78,39 @@ export function mapBackendError(status: number, body: string, ctx: ErrorContext 
   return `PeakAI request failed (${status})`;
 }
 
+/** Backend code for an account whose plan doesn't include MCP (the unlimited plan). */
+export const MCP_NOT_IN_PLAN = "MCP_NOT_IN_PLAN";
+
+/** A failed backend call. `code` is set only when callers need to act on it. */
+export class BackendError extends Error {
+  code?: string;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = "BackendError";
+    this.code = code;
+  }
+}
+
+/**
+ * The error to throw for a failed backend response. The plan refusal is written
+ * by our own backend for users, so its text is shown as it came. Everything else
+ * goes through mapBackendError.
+ */
+async function backendError(res: Response, ctx: ErrorContext = "other"): Promise<BackendError> {
+  const body = await res.text();
+  let parsed: { code?: unknown; error?: unknown } | null = null;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    // not JSON: mapped below
+  }
+  if (parsed?.code === MCP_NOT_IN_PLAN) {
+    const text = typeof parsed.error === "string" ? parsed.error.trim() : "";
+    return new BackendError(text || "MCP isn't part of your PeakAI plan. No credits were used.", MCP_NOT_IN_PLAN);
+  }
+  return new BackendError(mapBackendError(res.status, body, ctx));
+}
+
 export async function callExtractor(
   apiBase: string,
   jwt: string,
@@ -98,19 +131,20 @@ export async function callExtractor(
   });
 
   if (!res.ok) {
-    throw new Error(mapBackendError(res.status, await res.text(), "lookup"));
+    throw await backendError(res, "lookup");
   }
   return (await res.json()) as ExtractorResult;
 }
 
 export async function getCredits(apiBase: string, jwt: string): Promise<unknown> {
-  const res = await fetch(`${apiBase}/api/balance`, {
+  // Under /mcp like every other call here, so the backend's plan check covers it.
+  const res = await fetch(`${apiBase}/mcp/balance`, {
     method: "GET",
     headers: { Authorization: `Bearer ${jwt}`, "Content-Type": "application/json" },
   });
-  if (!res.ok) throw new Error(mapBackendError(res.status, await res.text()));
+  if (!res.ok) throw await backendError(res);
   const data = (await res.json()) as Record<string, unknown>;
-  // /api/balance returns { credits, account_type } — `credits` already
+  // /mcp/balance returns { credits, account_type } — `credits` already
   // reflects organisation credits for org accounts, so no effective-credit
   // reconciliation is needed anymore.
   // Also pass on the account's own per-lookup prices and plan limits, so the
@@ -151,7 +185,7 @@ async function postJson(
     headers: { Authorization: `Bearer ${jwt}`, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(mapBackendError(res.status, await res.text(), ctx));
+  if (!res.ok) throw await backendError(res, ctx);
   return await res.json();
 }
 
@@ -253,7 +287,7 @@ export async function getFilterOptions(apiBase: string): Promise<Record<string, 
   const res = await fetch(`${apiBase}/mcp/filter-options`, {
     headers: { "Content-Type": "application/json" },
   });
-  if (!res.ok) throw new Error(mapBackendError(res.status, await res.text()));
+  if (!res.ok) throw await backendError(res);
   return (await res.json()) as Record<string, unknown>;
 }
 
@@ -281,7 +315,7 @@ export async function getSearches(
   const res = await fetch(`${apiBase}/mcp/searches?limit=${limit}`, {
     headers: { Authorization: `Bearer ${jwt}`, "Content-Type": "application/json" },
   });
-  if (!res.ok) throw new Error(mapBackendError(res.status, await res.text()));
+  if (!res.ok) throw await backendError(res);
   return (await res.json()) as { searches: SearchSummary[]; total: number };
 }
 
