@@ -209,11 +209,14 @@ Tool calls return a structured error (MCP `isError`) with a message, e.g.:
 | Invalid/expired token | `Invalid or expired access token` |
 | Out of credits | `Not enough credits. Please recharge.` |
 | API/MCP access not enabled | `API access is not enabled for your account…` |
+| Unlimited plan (MCP not included) | The backend's own text, shown as it came (code `MCP_NOT_IN_PLAN`) |
 | Bad input | `profile_url must be a linkedin.com URL` / `din is required` |
 
 ## Version check
 
 Open `https://mcp.linkedinenrich.com/healthz`. It returns the live version and git commit, e.g. `{"ok":true,"version":"2.1.1","commit":"abc1234"}`. Every update bumps the version with `npm run release:patch` (or `release:minor` / `release:major`); deploy with `npm run deploy` so the commit is filled in.
+
+Run the tests with `npm test` (Node 22.18 or newer, nothing to install).
 
 ## 7. Notes
 

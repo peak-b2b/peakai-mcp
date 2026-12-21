@@ -1,6 +1,6 @@
 {
   "name": "peakai-mcp",
-  "version": "2.6.1",
+  "version": "2.6.2",
   "private": true,
   "description": "PeakAI MCP server — exposes PeakAI's contact-intelligence API as MCP tools for Claude",
   "scripts": {
@@ -9,7 +9,8 @@
     "release:patch": "npm version patch --no-git-tag-version",
     "release:minor": "npm version minor --no-git-tag-version",
     "release:major": "npm version major --no-git-tag-version",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --import ./test/resolve-ts.mjs --test test/*.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.4",
