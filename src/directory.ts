@@ -3,7 +3,7 @@ import { TOOLS_BY_NAME, type ToolDef } from "./tools";
 /**
  * Directory version of the tool list: the one we submit to Claude's connector
  * directory. Same server, same billing, same backend calls; fewer tools and
- * stricter outputs. The full 16-tool list keeps running for custom-connector
+ * stricter outputs. The full 18-tool list keeps running for custom-connector
  * users.
  *
  * Built from the directory's 16 Dec rejection notes (see directory/REVIEW.md):
@@ -221,6 +221,8 @@ export const DIRECTORY_EXCLUDED: Record<string, string> = {
   enrich_profile: "returns a full profile (notes 5 and 6)",
   find_director_phone: "person lookup by DIN, likely flagged (note 5)",
   find_director_email: "person lookup by DIN, likely flagged (note 5)",
+  team_usage: "added after the listing was written; the listed tools stay as submitted",
+  invite_teammate: "added after the listing was written; the listed tools stay as submitted",
 };
 
 /**
