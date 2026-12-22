@@ -19,6 +19,7 @@ import { TOOLS_BY_NAME, type ToolDef } from "./tools";
  *     that returns a profile.
  *  6. No full profiles: enrich_profile is not in this list, and look-alike
  *     search returns no anchor profile details beyond name, title and company.
+ *     The location it searched in shows only as the filter that was used.
  */
 
 /** Contact types allowed in this version. "email" is the personal email, given only on request. */
@@ -81,6 +82,7 @@ const OVERRIDES: Record<string, Override> = {
     description:
       "Shows the account's remaining PeakAI credits, plan and the credit price of each lookup type. Free, uses no credits. Helps when the user asks about their balance or what a lookup costs.",
     readOnly: true,
+    result: dropReversePrice,
   },
   search_filters: {
     description:
@@ -94,8 +96,21 @@ const OVERRIDES: Record<string, Override> = {
   },
   company_search: {
     description:
-      "Finds companies by industry, location, company size or keyword, and returns name, industry, location and size band. Free, uses no credits. Saves the search to the user's history so it can be continued with the same search_id.",
-    readOnly: true,
+      "Finds companies by industry, company size or keyword, and returns name, industry and location. Free, uses no credits. Saves the search to the user's history so it can be continued with the same search_id.",
+    // Saves the search to the user's history, so it is not read-only.
+    readOnly: false,
+    // The backend matches a company's offices anywhere, not its head office:
+    // Germany returns Microsoft, IBM and PepsiCo (seen live 22 Dec). Location
+    // stays out of this version until /mcp/company-search matches head office.
+    inputSchema: withoutLocations(TOOLS_BY_NAME.get("company_search")!.inputSchema),
+    args: (args) => {
+      const { locations, ...filters } = (args.filters ?? {}) as Record<string, unknown>;
+      const asked = Array.isArray(locations) ? locations.length > 0 : Boolean(locations);
+      if (asked) {
+        throw new Error("Company search can't filter by location in this version. Use industry, company size or a keyword.");
+      }
+      return { ...args, filters };
+    },
   },
   lead_search: {
     description:
@@ -171,7 +186,7 @@ const OVERRIDES: Record<string, Override> = {
   find_phone: {
     title: "Find mobile number",
     description:
-      "Finds the mobile (direct-dial) number of a known business contact from their profile URL. Only for when the user asks for a phone number. " +
+      "Finds the mobile number of a known business contact from their profile URL. Only for when the user asks for a phone number. " +
       COST_PAID,
     readOnly: false,
   },
@@ -240,6 +255,21 @@ function dropNext(out: unknown): unknown {
   return rest;
 }
 
+/** reverse_lookup is not in this version, so its price is left out. */
+function dropReversePrice(out: unknown): unknown {
+  const o = out as Record<string, unknown>;
+  if (!o.pricing || typeof o.pricing !== "object") return out;
+  const { reverse_lookup: _price, ...pricing } = o.pricing as Record<string, unknown>;
+  return { ...o, pricing };
+}
+
+/** The shared company_search input without its location filter. */
+function withoutLocations(schema: ToolDef["inputSchema"]): ToolDef["inputSchema"] {
+  const filters = schema.properties.filters as { properties: Record<string, unknown> };
+  const { locations: _locations, ...properties } = filters.properties;
+  return { ...schema, properties: { ...schema.properties, filters: { ...filters, properties } } };
+}
+
 /** Tools left out of the directory version, and why (for the PR and REVIEW.md). */
 export const DIRECTORY_EXCLUDED: Record<string, string> = {
   reverse_lookup: "phone or email in, person out (note 5)",
@@ -285,7 +315,8 @@ export const DIRECTORY_INSTRUCTIONS = [
   "",
   "- Free: balance, search filter values, recent searches, company search, team usage and teammate invites.",
   "- Uses credits: people search (0.5 credits per row returned, rounded up), look-alike search, and each work email, mobile number or personal email found. Lookups that find nothing cost 0.",
-  "- People search and look-alike search save the search to the user's history.",
+  "- People, look-alike and company searches are saved to the user's history.",
+  "- Company search filters by industry, company size and keyword, not by location.",
   "- Work email is the default contact detail. Mobile numbers and personal emails are returned only when the user asks for them.",
   "- Team usage and teammate invites work for organisation admins only. An invite changes the organisation and emails the person, and is sent only after the user has approved that address.",
   "- Reverse lookups and full profiles are not available in this version.",

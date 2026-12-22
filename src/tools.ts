@@ -53,6 +53,26 @@ export interface ToolDef {
 
 const LINKEDIN_RE = /^https?:\/\/([\w-]+\.)*linkedin\.com\//i;
 
+/**
+ * One key per profile, so two spellings of the same URL count as one. Ignores
+ * http/https, www. and country subdomains (in.linkedin.com), upper/lower case,
+ * query, hash, trailing slashes and anything after the profile name
+ * (/in/name/en, /in/name/details/experience). Text that is not a profile URL is
+ * its own key: it is never looked up, so it must not hide a valid URL.
+ */
+export function profileKey(url: string): string {
+  const text = url.trim();
+  if (!LINKEDIN_RE.test(text)) return text;
+  let path = text.replace(/^https?:\/\/[^/]+/i, "").replace(/[?#].*$/, "");
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // Not valid percent-encoding: compare it as written.
+  }
+  path = path.toLowerCase().replace(/\/{2,}/g, "/").replace(/\/+$/, "");
+  return "profile:" + (/^\/in\/[^/]+/.exec(path)?.[0] ?? path);
+}
+
 // Billing text used in tool descriptions. Every statement here matches
 // PRICE_RECORD.md (read from peakai-backend's billing code). Contact prices are
 // set per account, so tools point at get_balance -> pricing for the number.
@@ -303,15 +323,17 @@ export const TOOLS: ToolDef[] = [
       const input = Array.isArray(args.profile_urls) ? args.profile_urls : [];
       if (input.length === 0) throw new Error("profile_urls must be a non-empty array");
 
-      // Dedupe (preserve order) so we never charge twice for the same profile.
+      // Dedupe (preserve order) so we never charge twice for the same profile,
+      // however its URL is written.
       const seen = new Set<string>();
       const urls: string[] = [];
       for (const u of input) {
         const url = String(u ?? "").trim();
-        if (url && !seen.has(url)) {
-          seen.add(url);
-          urls.push(url);
-        }
+        if (!url) continue;
+        const key = profileKey(url);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        urls.push(url);
       }
       if (urls.length > BULK_MAX) {
         throw new Error(
@@ -471,12 +493,15 @@ export const TOOLS: ToolDef[] = [
         for (const v of vals) if (typeof v === "string" && v.trim()) return v.trim();
         return undefined;
       };
+      // Enrichment returns location as an object: { full, country, city }, where
+      // country is only a code. Older shapes had a plain string.
+      const loc = (basic.location && typeof basic.location === "object" ? basic.location : {}) as Record<string, any>;
       const anchor = {
         name: firstStr(basic.fullname, basic.full_name, basic.name),
         headline: firstStr(basic.headline, basic.occupation, basic.sub_title),
         title: firstStr(cur.title, cur.position, basic.job_title, basic.occupation),
         company: firstStr(cur.companyName, cur.company, basic.current_company, basic.company),
-        location: firstStr(basic.location, basic.location_name, basic.geo, basic.city, basic.country),
+        location: firstStr(basic.location, loc.full, loc.city, basic.location_name, basic.geo, basic.city, basic.country),
       };
 
       const filters: LeadSearchFilters = {};
@@ -790,12 +815,27 @@ export const TOOLS: ToolDef[] = [
         work_email: l.work_email,
       }));
 
+      // The backend's credits_charged is the row fee only. Reveals are billed one
+      // by one before it and their total is not returned, so say so instead of
+      // "Charged 0 credits". credits_remaining is read after both, but only comes
+      // back when there was a row fee.
+      const foundText = Object.entries(found)
+        .filter(([, n]) => revealing || n > 0)
+        .map(([t, n]) => `${n} ${BULK_TYPES[t]!.label}${n === 1 ? "" : "s"}`)
+        .join(", ");
       return {
         message:
-          `Exported ${leads.length}/${lead_ids.length} leads` +
-          (revealing ? ` (revealed ${r.enriched_count})` : "") +
-          `. Charged ${r.credits_charged} credits (${r.charged_rows} billed rows)` +
-          (r.credits_remaining != null ? `, ${r.credits_remaining} remaining.` : "."),
+          `Exported ${leads.length}/${lead_ids.length} leads. ` +
+          `Row fee: ${r.credits_charged} credits (${r.charged_rows} billed rows). ` +
+          `Contacts found: ${foundText || "none"}.` +
+          (revealing
+            ? " Each contact revealed for the first time is also charged at your account's price for that type; that is not part of the row fee."
+            : "") +
+          (r.credits_remaining != null
+            ? ` ${r.credits_remaining} credits remaining.`
+            : revealing
+              ? " Your credit balance shows the new total."
+              : ""),
         mode: revealing ? "reveal_and_export" : "export_only",
         requested: lead_ids.length,
         exported: leads.length,
