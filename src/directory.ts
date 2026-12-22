@@ -2,7 +2,7 @@ import { TOOLS_BY_NAME, type ToolDef } from "./tools";
 
 /**
  * Directory version of the tool list: the one we submit to Claude's connector
- * directory. Same server, same billing, same backend calls; fewer tools and
+ * directory. Same server, same billing, same backend calls; 14 tools and
  * stricter outputs. The full 18-tool list keeps running for custom-connector
  * users.
  *
@@ -213,7 +213,32 @@ const OVERRIDES: Record<string, Override> = {
     },
     result: personalOnlyIfAsked,
   },
+  team_usage: {
+    description:
+      "Shows how many credits and lookups each teammate in the user's PeakAI organisation used, split by type, with monthly credit limits and pending invites. For organisation admins only. Free, uses no credits. " +
+      "Covers the last 30 days unless dates are given; days are counted in India time. Helps when an admin asks who used the team's credits.",
+    readOnly: true,
+  },
+  invite_teammate: {
+    description:
+      "Invites one person to the user's PeakAI organisation as a member. For organisation admins only. Free, uses no credits. " +
+      "Changes the organisation: PeakAI emails the person an invite, and once they accept they join and share the organisation's credits. " +
+      "Without confirm, nothing is sent and the result is a preview of who would be invited. confirm: true sends the invite, and is only for after the user has said yes to that exact email address. " +
+      "Admin rights, credit limits and cancelling an invite are handled in PeakAI Studio.",
+    readOnly: false,
+    result: dropNext,
+  },
 };
+
+/**
+ * The full list's invite preview ends with a `next` line that tells the model to
+ * call again. Left out here, like `note` below: the preview itself says nothing
+ * was sent, and the description says what confirm is for.
+ */
+function dropNext(out: unknown): unknown {
+  const { next: _next, ...rest } = out as Record<string, unknown>;
+  return rest;
+}
 
 /** Tools left out of the directory version, and why (for the PR and REVIEW.md). */
 export const DIRECTORY_EXCLUDED: Record<string, string> = {
@@ -221,8 +246,6 @@ export const DIRECTORY_EXCLUDED: Record<string, string> = {
   enrich_profile: "returns a full profile (notes 5 and 6)",
   find_director_phone: "person lookup by DIN, likely flagged (note 5)",
   find_director_email: "person lookup by DIN, likely flagged (note 5)",
-  team_usage: "added after the listing was written; the listed tools stay as submitted",
-  invite_teammate: "added after the listing was written; the listed tools stay as submitted",
 };
 
 /**
@@ -260,9 +283,10 @@ export const DIRECTORY_TOOLS_BY_NAME = new Map(DIRECTORY_TOOLS.map((t) => [t.nam
 export const DIRECTORY_INSTRUCTIONS = [
   "PeakAI finds business contacts and companies, and gets work contact details for the people the user picks.",
   "",
-  "- Free: balance, search filter values, recent searches and company search.",
+  "- Free: balance, search filter values, recent searches, company search, team usage and teammate invites.",
   "- Uses credits: people search (0.5 credits per row returned, rounded up), look-alike search, and each work email, mobile number or personal email found. Lookups that find nothing cost 0.",
   "- People search and look-alike search save the search to the user's history.",
   "- Work email is the default contact detail. Mobile numbers and personal emails are returned only when the user asks for them.",
+  "- Team usage and teammate invites work for organisation admins only. An invite changes the organisation and emails the person, and is sent only after the user has approved that address.",
   "- Reverse lookups and full profiles are not available in this version.",
 ].join("\n");

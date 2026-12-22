@@ -83,27 +83,48 @@ afterEach(() => {
 async function rpc(method: string, params?: unknown, host = FULL): Promise<any> {
   return (await handleMcp({ jsonrpc: "2.0", id: 1, method, params }, { jwt: "caller", apiBase: "https://backend.test" }, profileForUrl(host))) as any;
 }
-async function call(name: string, args: unknown = {}) {
-  const { result } = await rpc("tools/call", { name, arguments: args });
+async function call(name: string, args: unknown = {}, host = FULL) {
+  const { result } = await rpc("tools/call", { name, arguments: args }, host);
   const text = result.content[0].text as string;
   return { isError: !!result.isError, text, data: result.isError ? null : JSON.parse(text) };
 }
 const invites = () => calls.filter((c) => c.path.endsWith("/invite"));
 
 describe("where the team tools show", () => {
-  it("full server has both, the listed server has neither and refuses them by name", async () => {
-    const names = async (host: string) => (await rpc("tools/list", {}, host)).result.tools.map((t: any) => t.name);
-    assert.ok((await names(FULL)).includes("team_usage"));
-    assert.ok((await names(FULL)).includes("invite_teammate"));
-    for (const name of ["team_usage", "invite_teammate"]) {
-      assert.ok(!(await names(LISTED)).includes(name));
-      const r = await rpc("tools/call", { name, arguments: { email: "x@acme.com", confirm: true } }, LISTED);
-      assert.match(r.error.message, /Unknown tool/);
+  it("both servers have both tools, with the same labels", async () => {
+    for (const host of [FULL, LISTED]) {
+      const { tools } = (await rpc("tools/list", {}, host)).result;
+      const byName = Object.fromEntries(tools.map((t: any) => [t.name, t]));
+      assert.equal(byName.team_usage.annotations.readOnlyHint, true);
+      assert.equal(byName.invite_teammate.annotations.readOnlyHint, false);
+      assert.equal(byName.invite_teammate.annotations.idempotentHint, false);
+      for (const name of ["team_usage", "invite_teammate"]) assert.match(byName[name].description, /uses no credits/i);
     }
-    assert.equal(calls.length, 0);
   });
 
-  it("only invite_teammate is marked as changing something", async () => {
+  it("on the listed server the team tools name no other tool", async () => {
+    const { tools } = (await rpc("tools/list", {}, LISTED)).result;
+    const names = tools.map((t: any) => t.name);
+    for (const t of tools.filter((t: any) => /team/.test(t.name))) {
+      for (const other of names) {
+        if (other !== t.name) assert.ok(!JSON.stringify(t).includes(other), `${t.name} mentions ${other}`);
+      }
+    }
+  });
+
+  it("the listed server previews, sends and refuses like the full one", async () => {
+    const preview = await call("invite_teammate", { email: "new@acme.com" }, LISTED);
+    assert.equal(preview.data.status, "not_sent");
+    assert.ok(!("next" in preview.data));
+    assert.equal(invites().length, 0);
+    assert.equal((await call("invite_teammate", { email: "new@acme.com", confirm: true }, LISTED)).data.status, "invited");
+    assert.equal(invites().length, 1);
+    assert.equal((await call("team_usage", {}, LISTED)).data.teammates.length, 3);
+    replies["GET /ext/org/usage"] = { status: 403, body: { error: "x", code: "NOT_ADMIN" } };
+    assert.match((await call("team_usage", {}, LISTED)).text, /Only an admin/);
+  });
+
+  it("on the full server only invite_teammate is marked as changing something", async () => {
     const { tools } = (await rpc("tools/list")).result;
     const notes = Object.fromEntries(tools.map((t: any) => [t.name, t.annotations]));
     assert.equal(notes.invite_teammate.readOnlyHint, false);
