@@ -39,6 +39,8 @@ const ARGS: Record<string, Record<string, unknown>> = {
   lead_enrich: { lead_id: ID, types: ["work_email"] },
   export_leads: { search_id: ID, lead_ids: [ID], types: ["work_email"] },
   get_balance: {},
+  team_usage: {},
+  invite_teammate: { email: "new@example.com", confirm: true },
 };
 
 const realFetch = globalThis.fetch;
@@ -80,7 +82,7 @@ describe("unlimited plan", () => {
     it(`${new URL(host).hostname}: every account tool shows the backend's message, after one call`, async () => {
       respond = unlimitedAccount;
       const { tools } = await rpc(host, "tools/list");
-      assert.equal(tools.length, host.includes("thepeakai") ? 12 : 16);
+      assert.equal(tools.length, host.includes("thepeakai") ? 12 : 18);
       for (const { name } of tools) {
         assert.ok(ARGS[name], `no test input for ${name}`);
         paths = [];

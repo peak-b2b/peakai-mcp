@@ -155,7 +155,7 @@ export const ALLOWED_HOSTS = new Set([
 /**
  * Hostnames that serve the directory version (see src/directory.ts). Bob's
  * call (20 Dec): mcp.thepeakai.com is the address listed in Claude's
- * directory. The full 16-tool list stays on mcp.linkedinenrich.com.
+ * directory. The full 18-tool list stays on mcp.linkedinenrich.com.
  */
 export const DIRECTORY_HOSTS = new Set<string>(["mcp.thepeakai.com"]);
 

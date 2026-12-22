@@ -1,7 +1,7 @@
 # PeakAI: directory version listing
 
 For the Claude Connectors Directory submission of the directory version
-(src/directory.ts). The full 16-tool server stays available as a custom
+(src/directory.ts). The full 18-tool server stays available as a custom
 connector at https://mcp.linkedinenrich.com/mcp.
 
 ## Server URL

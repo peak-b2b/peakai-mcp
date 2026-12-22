@@ -1,7 +1,7 @@
 import { TOOLS, TOOLS_BY_NAME, type ToolDef } from "./tools";
 import { DIRECTORY_INSTRUCTIONS, DIRECTORY_TOOLS, DIRECTORY_TOOLS_BY_NAME } from "./directory";
 
-/** full: all 16 tools (custom connector). directory: the listed version. */
+/** full: all 18 tools (custom connector). directory: the listed version. */
 export type Profile = "full" | "directory";
 import { COMMIT, VERSION } from "./version";
 
@@ -12,7 +12,7 @@ const SERVER_INSTRUCTIONS = [
   "PeakAI is a B2B lead-generation and contact-enrichment API. It finds people and companies, then reveals contact details (phone, personal email, work email) for the people the user picks.",
   "",
   "HOW BILLING WORKS ON THIS CONNECTOR:",
-  "- Free tools: get_balance, search_filters, recent_searches, company_search. They never use credits.",
+  "- Free tools: get_balance, search_filters, recent_searches, company_search, team_usage, invite_teammate. They never use credits.",
   "- lead_search is paid discovery: it returns people (name, title, company, location) and charges ceil(rows returned × 0.5) credits. Default size 10 = 5 credits; at most 25 rows per call. It does NOT include phone or email.",
   "- Contacts (phone/email) are a separate paid step, charged per contact found: lead_enrich for one lead, export_leads for many. Lookups that find nothing cost 0.",
   "- Contact prices are set per account. get_balance returns them under `pricing`. State the cost before any large search or bulk reveal.",
@@ -24,6 +24,10 @@ const SERVER_INSTRUCTIONS = [
   "- recent_searches holds the user's past searches; reuse one to continue earlier work.",
   "- lookalike_search finds people similar to one profile the user points to.",
   "- Show the user the filters used and the credits spent.",
+  "",
+  "TEAM (organisation admins only):",
+  "- team_usage shows credits and lookups per teammate.",
+  "- invite_teammate adds a person to the organisation and emails them. Show the user the preview and get a yes for that exact address before confirming, every time.",
   "",
   "SAFETY:",
   "- Reveal contacts only for the specific leads the user wants, not the whole search.",
@@ -88,7 +92,7 @@ export async function handleMcp(
             destructiveHint: t.destructiveHint ?? false,
             // Free tools give the same answer for the same call. Paid tools can
             // spend credits on each call, so they are not idempotent.
-            idempotentHint: t.free,
+            idempotentHint: t.idempotentHint ?? t.free,
             // Every tool reaches outside data (people, companies, contacts).
             openWorldHint: true,
           },

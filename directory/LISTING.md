@@ -1,6 +1,6 @@
 # PeakAI: Claude Connectors Directory listing
 
-Listing text for the full 16-tool server (custom connector). The version submitted to the directory is in DIRECTORY_LISTING.md. Logo files are in this folder.
+Listing text for the full 18-tool server (custom connector). The version submitted to the directory is in DIRECTORY_LISTING.md. Logo files are in this folder.
 
 ## Server URL
 https://mcp.linkedinenrich.com/mcp
@@ -30,8 +30,9 @@ PeakAI finds the people you want to reach and gets their contact details without
 - peakai-logo.svg: square purple logo (#ad5cf6 to #7b2fd0), vector
 - peakai-logo-512.png: same logo, 512 x 512 PNG
 
-## Tools (16)
+## Tools (18)
 Free: get_balance, search_filters, recent_searches, company_search.
+Free, organisation admins only: team_usage, invite_teammate (sends an invite email, asks for a yes first).
 Use credits: lead_search, lookalike_search, lead_enrich, export_leads, enrich_profile, bulk_lookup, reverse_lookup, find_phone, find_work_email, find_personal_email, find_director_phone, find_director_email.
 
 ## Still needed for the submission

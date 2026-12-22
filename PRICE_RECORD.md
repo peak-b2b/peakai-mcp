@@ -8,7 +8,7 @@ Prices for lookups are set per account. `get_balance` returns them under `pricin
 
 | Tool | Charge (code) | Default if account has no price | Not found | Arpan 12 Dec |
 |---|---|---|---|---|
-| get_balance, search_filters, recent_searches, company_search | free | - | - | 0 |
+| get_balance, search_filters, recent_searches, company_search, team_usage, invite_teammate | free | - | - | 0 |
 | find_phone | pricing.phone_no | account price | 0 | - |
 | find_personal_email | pricing.email | account price | 0 | 1 |
 | find_work_email | pricing.work_email | account price | 0 | 1 (repeat also 1) |

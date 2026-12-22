@@ -23,26 +23,30 @@ import {
   isUuid,
   notFoundMessage,
 } from "./validate";
+import { TEAM_TOOLS } from "./team";
 
 export interface ToolDef {
   name: string;
   /** Human-readable display title (Anthropic Connectors Directory requirement). */
   title: string;
   description: string;
-  /** True for tools that never use credits. Drives the description's cost line and idempotentHint. */
+  /** True for tools that never use credits. Drives the description's cost line and, by default, idempotentHint. */
   free: boolean;
   /**
-   * True on every tool (Bob, 19 Dec, per Arpan's directory list): no tool changes
-   * anything outside PeakAI. Paid tools still spend credits; `free` and the
-   * description say which ones do.
+   * True on every lookup and search tool (Bob, 19 Dec, per Arpan's directory
+   * list): none of them changes anything outside PeakAI. Paid tools still spend
+   * credits; `free` and the description say which ones do. False on
+   * invite_teammate, which changes the organisation and emails someone.
    */
   readOnlyHint: boolean;
   /**
-   * Only set on paid tools, and always false: they spend credits but never
-   * delete or overwrite anything. Sent explicitly because MCP clients assume
-   * true when it is missing.
+   * Set on paid tools and invite_teammate, and always false: they never delete
+   * or overwrite anything. Sent explicitly because MCP clients assume true when
+   * it is missing.
    */
   destructiveHint?: boolean;
+  /** Only when it differs from `free`: a free tool whose repeat call is not the same as one call. */
+  idempotentHint?: boolean;
   inputSchema: { type: "object"; properties: Record<string, unknown>; required: string[] };
   run: (args: Record<string, unknown>, ctx: { jwt: string; apiBase: string }) => Promise<unknown>;
 }
@@ -819,6 +823,7 @@ export const TOOLS: ToolDef[] = [
       return await getCredits(apiBase, jwt);
     },
   },
+  ...TEAM_TOOLS,
 ];
 
 export const TOOLS_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
