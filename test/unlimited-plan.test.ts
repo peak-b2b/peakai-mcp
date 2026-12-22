@@ -127,13 +127,16 @@ describe("unlimited plan", () => {
 });
 
 describe("credit accounts see no change", () => {
-  it("get_balance reads /mcp/balance and returns the same fields", async () => {
+  it("get_balance reads /mcp/balance and returns its fields", async () => {
     respond = () => ({ status: 200, body: BALANCE });
     for (const host of HOSTS) {
       paths = [];
       const out = await callTool(host, "get_balance");
       assert.deepEqual(paths, ["/mcp/balance"]);
-      assert.deepEqual(JSON.parse(out.content[0].text), BALANCE);
+      // The listed version has no reverse_lookup tool, so it doesn't list its price.
+      const { reverse_lookup: _r, ...pricing } = BALANCE.pricing;
+      const want = host.includes("thepeakai") ? { ...BALANCE, pricing } : BALANCE;
+      assert.deepEqual(JSON.parse(out.content[0].text), want);
     }
   });
 

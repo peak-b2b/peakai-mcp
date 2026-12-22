@@ -14,3 +14,13 @@ Submitted 3 Dec as "PeakAI MCP" on mcp.linkedinenrich.com. Notes as reported by 
 ## Added 22 Dec: team tools (Bob)
 
 team_usage and invite_teammate joined the directory version, so it has 14 tools. They follow the notes above: no tool is told to call another, both say they are free, invite_teammate is not marked read-only and says it emails someone, and the listing's reads/writes section covers them. Both only work for an organisation admin, so a reviewer account that isn't one gets a clear refusal.
+
+## Added 22 Dec: fixes from live tests of the listed version (Arpan, 20 Dec)
+
+- lookalike_search now uses the starting person's location, as its description says. The location shows in the result only as the filter that was used (note 6).
+- bulk_lookup counts different spellings of one profile URL as one profile, so it is charged once.
+- export_leads shows the row fee and the contacts found, and says reveals are charged separately, instead of "Charged 0 credits" (note 2).
+- company_search is not marked read-only, because it saves the search (note 2). Its location filter is left out: the backend matches any office, so Germany returned Microsoft, IBM and PepsiCo (seen again 22 Dec). Put it back when the backend matches head office.
+- get_balance leaves out the reverse lookup price, and find_phone says "mobile number" only.
+- The two example prompts that failed are replaced.
+- Legal basis is still empty in the listing: Bob's call.
