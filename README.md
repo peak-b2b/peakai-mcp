@@ -194,14 +194,14 @@ Check your remaining credits. **Free** (no charge).
 
 ---
 
-### `team_usage` (organisation admins, `mcp.linkedinenrich.com` only)
+### `team_usage` (organisation admins)
 Credits and lookups **per teammate**, with monthly limits, credits left and pending invites. Free. Last 30 days unless `from` / `to` (YYYY-MM-DD, India time, both included) are given.
 
 ```json
 { "name": "team_usage", "input": { "from": "2026-12-01", "to": "2026-12-21" } }
 ```
 
-### `invite_teammate` (organisation admins, `mcp.linkedinenrich.com` only)
+### `invite_teammate` (organisation admins)
 Invite one person to the organisation as a member. Free. Without `confirm` it only returns a preview and sends nothing; with `confirm: true` PeakAI creates the invite and emails them.
 
 ```json

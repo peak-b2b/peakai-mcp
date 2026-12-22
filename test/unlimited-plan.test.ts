@@ -82,7 +82,7 @@ describe("unlimited plan", () => {
     it(`${new URL(host).hostname}: every account tool shows the backend's message, after one call`, async () => {
       respond = unlimitedAccount;
       const { tools } = await rpc(host, "tools/list");
-      assert.equal(tools.length, host.includes("thepeakai") ? 12 : 18);
+      assert.equal(tools.length, host.includes("thepeakai") ? 14 : 18);
       for (const { name } of tools) {
         assert.ok(ARGS[name], `no test input for ${name}`);
         paths = [];

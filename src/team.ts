@@ -2,8 +2,9 @@ import { BackendError, getCredits, mapBackendError } from "./peakai";
 import type { ToolDef } from "./tools";
 
 /**
- * Team tools for organisation admins, on the full server only: team_usage reads
- * what each teammate used, invite_teammate sends an invite.
+ * Team tools for organisation admins: team_usage reads what each teammate used,
+ * invite_teammate sends an invite. On both servers; src/directory.ts words them
+ * for the listed one.
  *
  * They call the same backend routes Studio's Team page uses (/ext/org/*). The
  * backend decides who may do this: it takes the organisation from the signed-in
@@ -284,7 +285,7 @@ export const TEAM_TOOLS: ToolDef[] = [
         // else (timeout, server error) may have gone through.
         if (e instanceof BackendError && e.code) throw e;
         throw new Error(
-          `PeakAI did not confirm the invite to ${email}, so it may or may not have been created. Check pending_invites in team_usage before trying again.`,
+          `PeakAI did not confirm the invite to ${email}, so it may or may not have been created. Check the pending invites before trying again.`,
         );
       }
       return {
