@@ -308,7 +308,6 @@ function build(name: string, o: Override): ToolDef {
 }
 
 export const DIRECTORY_TOOLS: ToolDef[] = Object.entries(OVERRIDES).map(([name, o]) => build(name, o));
-export const DIRECTORY_TOOLS_BY_NAME = new Map(DIRECTORY_TOOLS.map((t) => [t.name, t]));
 
 export const DIRECTORY_INSTRUCTIONS = [
   "PeakAI finds business contacts and companies, and gets work contact details for the people the user picks.",
@@ -318,6 +317,7 @@ export const DIRECTORY_INSTRUCTIONS = [
   "- People, look-alike and company searches are saved to the user's history.",
   "- Company search filters by industry, company size and keyword, not by location.",
   "- Work email is the default contact detail. Mobile numbers and personal emails are returned only when the user asks for them.",
+  "- Apps that can draw it show people search results as a table. Each work email and phone number on it has a button with its price, and the user presses it. A contact already paid for there is not charged again.",
   "- Team usage and teammate invites work for organisation admins only. An invite changes the organisation and emails the person, and is sent only after the user has approved that address.",
   "- Reverse lookups and full profiles are not available in this version.",
 ].join("\n");

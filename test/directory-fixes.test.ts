@@ -191,7 +191,7 @@ describe("listed tool labels", () => {
     assert.ok(tools.every((t: any) => t.title));
     assert.deepEqual(
       tools.filter((t: any) => t.annotations.readOnlyHint).map((t: any) => t.name).sort(),
-      ["get_balance", "recent_searches", "search_filters", "team_usage"],
+      ["get_balance", "people_table_state", "recent_searches", "search_filters", "team_usage"],
     );
   });
 

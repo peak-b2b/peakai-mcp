@@ -158,7 +158,7 @@ app.post("/mcp", async (c) => {
   }
   const profile = profileForUrl(c.req.url);
   const caller = { jwt, apiBase: apiBaseFor(c.env, c.req.url) };
-  const guard = profile === "full" ? guardFor(c.env.PEOPLE_GUARD, caller) : undefined;
+  const guard = guardFor(c.env.PEOPLE_GUARD, caller);
   const result = await handleMcp(body as any, { ...caller, ...(guard ? { guard } : {}) }, profile);
 
   const corsOrigin = pickOrigin(c.req.raw);

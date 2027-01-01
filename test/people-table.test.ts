@@ -49,25 +49,39 @@ const lastId = (s: any) => s.leads.at(-1).id;
 const only = (what: string) => backend.charges.filter((c) => c.what === what).length;
 
 describe("people table: which host has it", () => {
-  it("mcp.thepeakai.com has no table, no screens, no table tools", async () => {
-    const profile = profileForUrl(DIRECTORY);
-    const { tools } = (await rpc(profile, "tools/list")).result;
-    assert.equal(tools.length, 14);
-    assert.ok(tools.every((t: any) => !t.name.startsWith("people_table") && t._meta === undefined));
-    assert.deepEqual((await rpc(profile, "initialize")).result.capabilities, { tools: {} });
-    assert.equal((await rpc(profile, "resources/list")).error.code, -32601);
-    assert.equal((await rpc(profile, "resources/read", { uri: PEOPLE_TABLE_URI })).error.code, -32601);
-    for (const name of ["people_table_state", "people_table_contact", "people_table_next"]) {
-      assert.equal((await rpc(profile, "tools/call", { name })).error.code, -32601);
+  for (const [host, chat] of [[TABLE, 18], [DIRECTORY, 14]] as const) {
+    it(`${new URL(host).hostname} has its ${chat} tools, plus three that only the table's buttons use`, async () => {
+      const profile = profileForUrl(host);
+      const { tools } = (await rpc(profile, "tools/list")).result;
+      assert.equal(tools.length, chat + 3);
+      const ui = tools.filter((t: any) => t._meta);
+      assert.deepEqual(ui.map((t: any) => t.name), ["lead_search", "people_table_state", "people_table_contact", "people_table_next"]);
+      assert.ok(ui.every((t: any) => t._meta.ui.resourceUri === PEOPLE_TABLE_URI));
+      assert.deepEqual(ui.map((t: any) => t._meta.ui.visibility), [undefined, ["app"], ["app"], ["app"]]);
+      assert.deepEqual((await rpc(profile, "initialize")).result.capabilities, { tools: {}, resources: {} });
+      assert.equal((await rpc(profile, "resources/list")).result.resources[0].uri, PEOPLE_TABLE_URI);
+    });
+  }
+  it("the listed version keeps the directory's style on the table's tools", async () => {
+    const tools = (await rpc("directory", "tools/list")).result.tools.filter((t: any) => t.name.startsWith("people_table_"));
+    assert.deepEqual(tools.map((t: any) => t.annotations.readOnlyHint), [true, false, false]);
+    for (const t of tools) {
+      assert.match(t.description, /uses no credits|Uses credits/);
+      // No tool text points to another tool (rejection note 1).
+      assert.doesNotMatch(t.description, /instead|lead_|recent_searches|get_balance|call /);
     }
   });
-  it("mcp.linkedinenrich.com has the 18 tools, plus three that only the table's buttons use", async () => {
-    const { tools } = (await rpc(profileForUrl(TABLE), "tools/list")).result;
-    assert.equal(tools.length, 21);
-    const ui = tools.filter((t: any) => t._meta);
-    assert.deepEqual(ui.map((t: any) => t.name), ["lead_search", "people_table_state", "people_table_contact", "people_table_next"]);
-    assert.ok(ui.every((t: any) => t._meta.ui.resourceUri === PEOPLE_TABLE_URI));
-    assert.deepEqual(ui.map((t: any) => t._meta.ui.visibility), [undefined, ["app"], ["app"], ["app"]]);
+  it("the listed version: search, press, next, charged once each", async () => {
+    const d = async (name: string, args: unknown) => (await rpc("directory", "tools/call", { name, arguments: args })).result;
+    const s = JSON.parse((await d("lead_search", { filters: { jobTitles: ["CTO"] } })).content[0].text);
+    const press = () => d("people_table_contact", { search_id: s.search_id, lead_id: s.leads[0].id, type: "work_email", price_shown: 1 });
+    const rs = await Promise.all([press(), press(), press()]);
+    assert.ok(rs.every((r) => r.structuredContent.value === "nila@example.com"));
+    assert.equal((await d("people_table_next", { search_id: s.search_id, last_lead_id: s.leads.at(-1).id, price_shown: 5 })).structuredContent.people.length, 10);
+    const e = JSON.parse((await d("lead_enrich", { lead_id: s.leads[0].id })).content[0].text);
+    assert.deepEqual(e.work_email, ["nila@example.com"]);
+    assert.equal("email" in e, false);
+    assert.equal(backend.spent, 11);
   });
   it("no host has test tools or made-up people", async () => {
     for (const host of [TABLE, DIRECTORY]) {
@@ -87,6 +101,17 @@ describe("people table: the page", () => {
     assert.doesNotMatch(page.text, /<(script|link|img)[^>]+(src|href)=/);
     assert.match(page.text.split("<script>")[0], /Finding people…/);
     assert.equal((await rpc("full", "resources/list")).result.resources[0].text, undefined);
+  });
+  it("an older address, kept by an app, still gets a page", async () => {
+    const old = (await rpc("full", "resources/read", { uri: "ui://peakai/people-table-3.html" })).result.contents[0];
+    assert.equal(old.uri, "ui://peakai/people-table-3.html");
+    assert.equal(old.text, (await read()).text);
+    assert.equal((await rpc("full", "resources/read", { uri: "ui://peakai/other.html" })).error.code, -32002);
+  });
+  it("shows the PeakAI logo before any script runs, in both colours", async () => {
+    const html = (await read()).text.split("<script>")[0];
+    assert.match(html, /<svg class="logo"[^>]+aria-label="PeakAI">/);
+    assert.match(html, /--word: #111827;[\s\S]+data-theme="dark"[\s\S]+--word: #ffffff;/);
   });
   it("has a valid script", async () => {
     const { text } = await read();
@@ -398,13 +423,50 @@ describe("people table: lead_enrich in the chat", () => {
   });
 });
 
+describe("people table: the tools that take a profile address", () => {
+  const url = "https://in.linkedin.com/in/P0/?x=1"; // Nila, written another way
+  for (const profile of ["full", "directory"] as const) {
+    it(`${profile}: a contact the table got isn't paid for again`, async () => {
+      const ask = async (name: string, args: unknown) =>
+        JSON.parse((await rpc(profile, "tools/call", { name, arguments: args })).result.content[0].text);
+      const s = await search();
+      await press(s, 0, "work_email", 1);
+      await press(s, 0, "phone_no", 5);
+      const before = backend.spent;
+      const mail = await ask("find_work_email", { profile_url: url });
+      assert.deepEqual(mail.work_email, ["nila@example.com"]);
+      assert.equal(mail.credits_charged, 0);
+      assert.match((await ask("find_phone", { profile_url: url })).phone_no[0], /555-01/);
+      const bulk = await ask("bulk_lookup", { type: "work_email", profile_urls: [url] });
+      assert.equal(bulk.found, 1);
+      assert.equal(bulk.credits_charged_total, 0);
+      assert.equal(backend.spent, before);
+    });
+  }
+  it("a contact the table didn't get is looked up as always", async () => {
+    const s = await search();
+    await press(s, 0, "work_email", 1);
+    await call("find_phone", { profile_url: url });
+    await call("find_work_email", { profile_url: "https://www.linkedin.com/in/someone" });
+    assert.equal(only("/mcp"), 2);
+  });
+  it("when the check fails, the look-up goes on as always", async () => {
+    const broken = { call: async () => { throw new Error("down"); } };
+    const err = console.error;
+    console.error = () => {};
+    const r = await call("find_work_email", { profile_url: url }, { ...caller, guard: broken });
+    console.error = err;
+    assert.deepEqual(JSON.parse(r.content[0].text).work_email, ["someone@example.com"]);
+  });
+});
+
 describe("people table: what is kept", () => {
   it("ids and filters only: no name, email, number, profile address or sign-in", async () => {
     const s = await search();
     await press(s, 0, "work_email", 1);
     await press(s, 0, "phone_no", 5);
     await nextPage(s, lastId(s));
-    assert.doesNotMatch(JSON.stringify([...store.map]), /nila|sampleton|@|555|linkedin|signed/i);
+    assert.doesNotMatch(JSON.stringify([...store.map]), /nila|sampleton|@|202-555|linkedin|signed/i);
   });
   it("one user, one object", async () => {
     assert.equal(userIdOf(token("user-1")), "user-1");

@@ -8,6 +8,7 @@ import {
   type LeadSearchFilters,
   type SavedLead,
 } from "./peakai";
+import { profileKey } from "./tools";
 
 /**
  * Keeps the people table from charging twice.
@@ -97,6 +98,9 @@ interface BoughtRec {
   sid: string;
   lead: string;
 }
+
+/** v:<profile>:<type>: a contact got from a search, for the tools that take a profile address. */
+type ProfileRec = BoughtRec;
 
 export interface Caller {
   jwt: string;
@@ -284,7 +288,10 @@ export class PeopleGuardCore {
     c: Caller,
     price?: number,
   ): Promise<{ values: string[] | null; paid: boolean; vanity?: string | null }> {
-    if (hasValue(row[type])) return { values: row[type], paid: false };
+    if (hasValue(row[type])) {
+      await this.linkProfile(row.linkedin_url, type, sid, row.id);
+      return { values: row[type], paid: false };
+    }
 
     const key = `r:${row.id}:${type}`;
     const [rec, lead] = await Promise.all([this.store.get<LookupRec>(key), this.store.get<LeadRec>(`l:${row.id}`)]);
@@ -344,6 +351,7 @@ export class PeopleGuardCore {
 
     if (hasValue(values)) {
       await this.store.put({ [key]: { at: this.now(), is: "found" } satisfies LookupRec });
+      await this.linkProfile(vanity, type, sid, row.id);
       return { values, paid: true, vanity };
     }
     if (!lost && !vanity) {
@@ -359,6 +367,21 @@ export class PeopleGuardCore {
   private async forget(key: string, before: LookupRec | undefined): Promise<void> {
     if (before) await this.store.put({ [key]: before });
     else await this.store.delete(key);
+  }
+
+  // ---- the same person by profile address (find_phone and the like) ----
+
+  private async linkProfile(url: string | null | undefined, type: ContactType, sid: string, lead: string): Promise<void> {
+    if (!url) return;
+    await this.store.put({ [`v:${await sha(profileKey(url))}:${type}`]: { at: this.now(), sid, lead } satisfies ProfileRec });
+  }
+
+  /** The contact, when this profile's was already paid for through a search. Free. Null: not known here. */
+  async profile(a: { url: string; type: ContactType }, c: Caller): Promise<{ linkedin_url: string; values: string[] } | null> {
+    const rec = await this.store.get<ProfileRec>(`v:${await sha(profileKey(a.url))}:${a.type}`);
+    if (!rec) return null;
+    const row = (await this.read(c, rec.sid)).find((l) => l.id === rec.lead);
+    return row && hasValue(row[a.type]) ? { linkedin_url: row.linkedin_url ?? a.url, values: row[a.type]! } : null;
   }
 
   // ---- lead_enrich, asked in the chat ----
@@ -540,7 +563,7 @@ export function describeFilters(f: LeadSearchFilters): string {
 
 // ---- the Durable Object, and how the rest of the server talks to it ----
 
-export type GuardOp = "remember" | "state" | "contact" | "enrich" | "next";
+export type GuardOp = "remember" | "state" | "contact" | "profile" | "enrich" | "next";
 
 /** One user's guard, as tools use it. */
 export interface Guard {

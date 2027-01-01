@@ -82,6 +82,11 @@ export class FakeBackend {
   private async answer(path: string, body: any, json: (b: unknown, s?: number) => Response): Promise<Response> {
     const wait = () => new Promise((r) => setTimeout(r, this.delay));
     if (path === "/mcp/balance") return json({ credits: this.credits, account_type: "user", pricing: this.prices, plan: "starter", is_unlimited: false });
+    if (path === "/mcp") {
+      await wait();
+      this.charge("/mcp", this.prices[body.type]!);
+      return json({ linkedin_url: body.profile_url, from_cache: false, credits_charged: this.prices[body.type], credits_remaining: this.credits, [body.type]: ["someone@example.com"] });
+    }
     if (path === "/mcp/lead-search") {
       const sid = body.search_id ?? crypto.randomUUID();
       const from = (body.page - 1) * 25;
