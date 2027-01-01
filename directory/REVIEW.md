@@ -31,5 +31,5 @@ People search also draws a table in the chat, so the listing is now for a connec
 
 - Three tools are only for the table's buttons and are marked so the AI doesn't see them. Their texts say what they do and cost, and name no other tool (note 1). The two that spend credits are not marked read-only (note 2).
 - Phone numbers: there is a phone button on every row, and a number is looked up only when the user presses it (note 4). This may still draw that note.
-- 2.12.0: ticks on the table get several contacts in one press. Same three button tools, no new one: people_table_contact also takes up to 10 ticked people per call. export_leads and bulk_lookup now draw the same table too; what they return and charge is unchanged.
+- 2.13.0: ticks on the table get several work emails, phone numbers or both in one press. Same three button tools, no new one: people_table_contact also takes up to 10 ticked people per call. export_leads and bulk_lookup now draw the same table too; what they return and charge is unchanged. Buttons say Reveal, and the prices are in a line at the top, under the column titles and at the bottom. Download saves a CSV through Claude's own download question.
 - Open question: Claude's help page says purchases through screens in the chat aren't supported. The table spends credits the user already has and sells none, but a reviewer may ask.

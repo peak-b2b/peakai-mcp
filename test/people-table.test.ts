@@ -527,6 +527,18 @@ describe("people table: several ticked people, one press", () => {
     await many(s, [0, 2, 4, 5, 6], "work_email", 1);
     assert.equal(only("work_email"), 5);
   });
+  it("emails then phones for the same people, and credits run out in the phones: everything found stays, charged once", async () => {
+    backend.credits = 5 + 2 + 7; // the search, two emails, one phone and a bit
+    const s = await search();
+    await many(s, [0, 2], "work_email", 1);
+    const r = await many(s, [0, 2], "phone_no", 5);
+    assert.deepEqual([only("work_email"), only("phone_no"), backend.credits], [2, 1, 2]);
+    assert.equal(values(r).filter((v: string) => v === "out_of_credits").length, 1);
+    assert.equal(Object.keys((await state(s)).structuredContent.contacts).length, 3);
+    backend.credits = 50;
+    await Promise.all([many(s, [0, 2], "work_email", 1), many(s, [0, 2], "phone_no", 5), many(s, [0, 2], "phone_no", 5)]);
+    assert.deepEqual([only("work_email"), only("phone_no")], [2, 2]);
+  });
   it("one answer lost partway: the others arrive, and pressing again never pays again", async () => {
     const s = await search();
     backend.trouble = (p, b) => (p === "/mcp/search-enrich" && b.lead_id === s.leads[2].id ? "drop" : undefined);

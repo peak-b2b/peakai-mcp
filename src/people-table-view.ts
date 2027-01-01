@@ -8,7 +8,10 @@
  * Rules it keeps:
  *  - Never a blank box: the HTML itself starts as a loading table with words in
  *    it, and every failure ends in a sentence.
- *  - Every button that spends credits has its cost on it, and closes while its look-up runs.
+ *  - Every cost is in words before a press: each contact's price in the line at the top,
+ *    under its column title and again at the bottom (on a phone, under each button),
+ *    the most a press for ticked people can cost under that button, and Next's on it.
+ *    A button closes while its look-up runs.
  *  - Every row has the same height and every button sits in its own column.
  *  - Ticked people are looked up 5 at a time, so one lost answer never hides more
  *    than 5 and "Stop" works. A total on a button leaves out what is already paid for.
@@ -16,6 +19,9 @@
  *    says so and offers a free check. The server charges once either way.
  *  - No price, no button: prices come from the server, free, when it opens.
  *  - Paging through people it already has costs nothing.
+ *  - Download (or Copy, where the chat app can't save a file) is free: it only writes
+ *    down what is already on the table. Cells that a sheet could run as a formula are
+ *    made plain text.
  *  - Text from the server is only ever added as text, never as HTML.
  *
  *  - The logo is the website's own (peakai: public/brand/peakai-logo.svg and
@@ -62,6 +68,8 @@ html, body { margin: 0; background: transparent; }
 body { font: 14px/1.4 var(--font-sans, system-ui, sans-serif); color: var(--text); }
 #app { padding: 16px; min-height: 120px; }
 .brand { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; margin-bottom: 14px; }
+#open { display: flex; align-items: center; }
+#open > * + * { margin-left: 14px; }
 .logo { display: block; flex: none; height: 32px; width: 100px; }
 .word { fill: var(--word); }
 .top { margin-bottom: 8px; }
@@ -69,13 +77,14 @@ h1 { font-size: 16px; line-height: 1.4; font-weight: 600; margin: 0; }
 p { margin: 2px 0 0; }
 .dim { color: var(--dim); }
 .small { font-size: 12px; }
+.costs { font-size: 13px; margin: 0; }
 .cut { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-th { height: 32px; padding: 0 12px 0 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--dim); border-bottom: 1px solid var(--line); }
+th { height: 40px; line-height: 16px; padding: 0 12px 0 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--dim); border-bottom: 1px solid var(--line); }
 td { height: 56px; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
 td > div.small { line-height: 15px; }
 th:last-child, td:last-child { padding-right: 0; }
-.w1 { width: 36%; } .w2 { width: 22%; }
+.w1 { width: 33%; } .w2 { width: 20%; }
 .who { display: flex; align-items: center; gap: 10px; }
 .who > div { min-width: 0; flex: 1 1 0; }
 .face { flex: 0 0 32px; width: 32px; height: 32px; line-height: 32px; border-radius: 50%; text-align: center; font-size: 12px; font-weight: 600; background: var(--soft); color: var(--dim); }
@@ -83,13 +92,18 @@ th:last-child, td:last-child { padding-right: 0; }
 .tick { flex: none; display: flex; align-items: center; gap: 10px; cursor: pointer; white-space: nowrap; }
 .tick > * { flex: none; }
 .tick input { width: 18px; height: 18px; margin: 0; accent-color: var(--brand); cursor: inherit; }
-.many { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 32px; margin: 12px 0 8px; }
+.many { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 48px; margin: 8px 0; }
 .many + p { margin: 0 0 8px; }
-.many .acts { white-space: nowrap; }
-.many .acts button + button { margin-left: 8px; }
+.many .acts { display: flex; white-space: nowrap; }
+.many .acts > * + * { margin-left: 8px; }
+.pick { text-align: center; }
+.pick .price { display: block; }
+.pick button { width: 100%; }
 .on { display: none; }
+th .dim, .price { font-weight: 400; font-size: 12px; }
+.price { display: none; color: var(--dim); text-align: center; line-height: 16px; }
 button { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; height: 32px; padding: 0 10px; cursor: pointer; white-space: nowrap; }
-button.get { width: 124px; padding: 0; color: var(--brand); }
+button.get { width: 154px; padding: 0; color: var(--brand); }
 button.get:hover:enabled { background: var(--brand-soft); border-color: transparent; }
 button.next, button.all { color: var(--brand); }
 button.all:hover:enabled { background: var(--brand-soft); border-color: transparent; }
@@ -104,10 +118,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
 .pages > * + * { margin-left: 8px; }
 .pages > span { white-space: normal; }
 .bar { display: block; height: 10px; border-radius: 5px; background: var(--soft); }
+textarea { display: block; width: 100%; height: 120px; margin-top: 8px; font: 12px/1.4 var(--font-mono, monospace); color: var(--text); background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (max-width: 560px) {
   thead, .off { display: none; }
   .on { display: inline; }
+  .price { display: block; }
   table, tbody { display: block; }
   tr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
   td { display: block; height: auto; border: 0; padding: 0; flex: 1 1 0; min-width: 0; }
@@ -116,9 +132,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
   .tick { min-width: 28px; min-height: 44px; }
   .many { flex-wrap: wrap; min-height: 44px; margin: 4px 0 0; }
   .many .acts { flex: 1 1 100%; }
+  .many .acts > * { flex: 1 1 auto; }
   .many + p { margin: 8px 0 0; }
-  .many .acts button { display: block; width: 100%; }
-  .many .acts button + button { margin: 8px 0 0; }
+  .pick button { padding: 0 2px; }
+  .brand { gap: 10px; }
+  #open > * + * { margin-left: 10px; }
   button.get { width: 100%; }
   .end { align-items: center; }
 }
@@ -142,7 +160,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
   "use strict";
   var app = document.getElementById("app"), view = document.getElementById("view");
   var live = document.getElementById("live");
-  var TYPES = [["work_email", "Work email", "work email", "Email"], ["phone_no", "Phone", "phone number", "Phone"]];
+  var TYPES = [["work_email", "Work email", "work email", "email"], ["phone_no", "Phone", "phone number", "phone number"]];
   var ARIA = "aria-label";
   var PAID_WAIT = 90000, FREE_WAIT = 20000;
 
@@ -205,6 +223,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
   // kind: "search", "export" or "list". asked: what the tool was asked for. ticked: people chosen for one press.
   // many: the run for ticked people. cols: the contact columns. bad: list rows with no answer, and why.
   var kind = "search", asked = {}, ticked = {}, many = null, cols = TYPES, bad = {}, foot = "", exported = 0;
+  // saving: a download question is open. said: a quiet line about it. byHand: the text to copy when nothing else works.
+  var saving = false, said = "", byHand = "";
   var AT_ONCE = 5;
 
   function el(tag, cls, text) {
@@ -219,7 +239,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
 
   function link(url, text) {
     if (!/^https:\\/\\//.test(url || "")) return null;
-    var a = el("a", "", text + " ↗");
+    var a = el("a");
+    // On a phone it only says Open, so the download button fits beside it.
+    add(a, document.createTextNode(text), el("span", "off", " in PeakAI"), document.createTextNode(" ↗"));
+    a.setAttribute(ARIA, text + " in PeakAI");
     a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
     a.onclick = function (ev) {
       if (!host.openLinks) return;
@@ -230,8 +253,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
   }
 
   /** Title and one quiet line, under the logo. The link sits beside the logo. The same on every screen. */
-  function top(title, more, href) {
-    document.getElementById("open").replaceChildren.apply(document.getElementById("open"), [link(href, "Open in PeakAI")].filter(Boolean));
+  function top(title, more, href, save) {
+    var box = document.getElementById("open");
+    box.replaceChildren.apply(box, [save, link(href, "Open")].filter(Boolean));
     return add(el("div", "top"), el("h1", "", title), more ? el("p", "dim", more) : null);
   }
 
@@ -281,7 +305,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
       if (r.status === "found") got[id + ":" + t[0]] = Array.isArray(r.value) ? r.value.join(", ") : String(r.value);
       else if (r.status === "not_found") got[id + ":" + t[0]] = null;
       else bad[id] = r.message || "No answer";
-      return { id: id, name: handle(r.profile_url) };
+      return { id: id, name: handle(r.profile_url), url: r.profile_url };
     });
     total = rows.length;
     line = d.found + " of " + plural(total, "person", "people") + " found" + (d.not_found ? ". Not found is free" : "") + ".";
@@ -352,6 +376,63 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
     });
   }
 
+  // ---- take the people out: a file, or a copy that pastes into a sheet ----
+
+  /** Country codes, so "+91..." can be written "(+91) ...". A sheet would read a cell that starts with + as a sum. */
+  var CODE = /^\\+(1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|\\d{3})[ .-]*/;
+  function plain(v, phone) {
+    var s = String(v === null || v === undefined ? "" : v).replace(/[\\u0000-\\u001f\\u007f]+/g, " ").trim();
+    if (phone) s = s.split(/, */).map(function (x) { return x.replace(CODE, "(+$1) "); }).join(", ");
+    return /^[=+\\-@＝＋－＠]/.test(s) ? "'" + s : s;
+  }
+
+  /** Ticked people, or everyone loaded on the table when no one is ticked. */
+  function chosen() { var t = rows.filter(function (r) { return ticked[r.id]; }); return t.length ? t : rows; }
+
+  function sheet(list) {
+    var head = kind === "list" ? ["Profile"] : ["Name", "Title", "Company", "Location"];
+    return [head.concat(cols.map(function (t) { return t[1]; }))].concat(list.map(function (r) {
+      var who = kind === "list" ? [r.url] : [r.name, r.title, r.company, r.location];
+      return who.map(function (v) { return plain(v); }).concat(cols.map(function (t) { return plain(got[r.id + ":" + t[0]], t[0] === "phone_no"); }));
+    }));
+  }
+  function csv(table) { return "\\ufeff" + table.map(function (r) { return r.map(function (c) { return '"' + c.replace(/"/g, '""') + '"'; }).join(","); }).join("\\r\\n") + "\\r\\n"; }
+
+  function save() {
+    if (saving) return;
+    var list = chosen(), table = sheet(list);
+    said = ""; byHand = "";
+    if (!host.downloadFile) return copy(table, list.length);
+    saving = true; draw();
+    // The chat app asks the user first, and that question can stay open for long.
+    ask("ui/download-file", { contents: [{ type: "resource", resource: { uri: "file:///peakai-people.csv", mimeType: "text/csv", text: csv(table) } }] }, 600000).then(function (r) {
+      said = r.isError ? "The download didn't finish. You can press Download again, it's free." : "Saved " + plural(list.length, "person", "people") + " as a sheet.";
+    }, function () {
+      host.downloadFile = null;
+      said = "This app didn't save the file. Press Copy and paste it into a sheet.";
+    }).then(function () { saving = false; live.textContent = said; draw(); });
+  }
+
+  /** Tabs between cells, so it pastes as columns. Three ways, because apps differ in what they allow. */
+  function copy(table, n) {
+    var text = table.map(function (r) { return r.join("\\t"); }).join("\\n"), done = false;
+    function fine() { said = "Copied " + plural(n, "person", "people") + ". Paste it into a sheet."; live.textContent = said; draw(); }
+    var box = el("textarea"); box.value = text; box.style.cssText = "position:fixed;top:0;opacity:0"; document.body.appendChild(box);
+    box.select();
+    try { done = document.execCommand("copy"); } catch (e) { done = false; }
+    box.remove();
+    if (done) return fine();
+    function hand() { said = "This app doesn't allow copying by button. Select the text below and copy it."; byHand = text; draw(); var t = view.querySelector("textarea"); t.focus(); t.select(); }
+    try { navigator.clipboard.writeText(text).then(fine, hand); } catch (e) { hand(); }
+  }
+
+  function saveButton() {
+    var n = chosen().length, some = Object.keys(ticked).length > 0;
+    var b = button((host.downloadFile ? "Download " : "Copy ") + (some ? n + " ticked" : rows.length > 1 ? "all " + n : ""), "", save, saving);
+    b.setAttribute(ARIA, (host.downloadFile ? "Download " : "Copy ") + plural(n, "person", "people") + " as a sheet, free");
+    return b;
+  }
+
   // ---- ticked people, one press ----
 
   /** The ticked people whose contact of this type is not there yet and not being looked up. */
@@ -359,33 +440,36 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
     return rows.filter(function (r) { var k = r.id + ":" + t[0]; return ticked[r.id] && !(k in got) && !doing[k]; });
   }
 
-  function getMany(t) {
-    var list = open(t);
+  /** One type, or both. Emails go first: they cost less, so a low balance brings the most contacts. */
+  function getMany(types) {
+    var list = [];
+    types.forEach(function (t) { open(t).forEach(function (r) { list.push({ r: r, t: t, key: r.id + ":" + t[0] }); }); });
     if (many || !list.length) return;
-    list.forEach(function (r) { doing[r.id + ":" + t[0]] = "wait"; });
-    many = { t: t, all: list.length, done: 0, found: 0, left: list, stop: "" };
+    list.forEach(function (j) { doing[j.key] = "wait"; });
+    many = { what: types.length > 1 ? "work emails and phones" : types[0][2] + "s", all: list.length, found: 0, left: list, stop: "" };
     note = "";
     step();
   }
 
   /** The next 5. Each person is charged once at the server, so a lost answer or a second table can't pay twice. */
   function step() {
-    var t = many.t, part = many.stop ? [] : many.left.splice(0, AT_ONCE);
+    var t, part = [];
+    while (!many.stop && many.left.length && part.length < AT_ONCE && (!t || many.left[0].t === t)) { t = many.left[0].t; part.push(many.left.shift()); }
     if (!part.length) return endMany();
-    part.forEach(function (r) { doing[r.id + ":" + t[0]] = "run"; });
+    part.forEach(function (j) { doing[j.key] = "run"; });
     running++;
     if (running > 1) mixed = true;
     draw();
-    call(calls.contact, { search_id: search, lead_ids: part.map(function (r) { return r.id; }), type: t[0], price_shown: prices[t[0]] }, PAID_WAIT).then(function (res) {
+    call(calls.contact, { search_id: search, lead_ids: part.map(function (j) { return j.r.id; }), type: t[0], price_shown: prices[t[0]] }, PAID_WAIT).then(function (res) {
       var d = res.structuredContent || {}, by = {}, no = 0, why = "";
-      if (!Array.isArray(d.results)) { if (d.error && d.error.code !== "unsure") { part.forEach(function (r) { delete doing[r.id + ":" + t[0]]; }); many.stop = d.error.message; return; } throw new Error("no answer"); }
+      if (!Array.isArray(d.results)) { if (d.error && d.error.code !== "unsure") { part.forEach(function (j) { delete doing[j.key]; }); many.stop = d.error.message; return; } throw new Error("no answer"); }
       d.results.forEach(function (x) { by[x.lead_id] = x; });
       if (typeof d.credits === "number") credits = d.credits;
       if (d.prices) prices = d.prices;
-      part.forEach(function (r) {
-        var key = r.id + ":" + t[0], x = by[r.id] || { error: { code: "unsure" } };
+      part.forEach(function (j) {
+        var key = j.key, x = by[j.r.id] || { error: { code: "unsure" } };
         delete doing[key];
-        if ("value" in x) { got[key] = x.value; if (x.value) many.found++; many.done++; return; }
+        if ("value" in x) { got[key] = x.value; if (x.value) many.found++; return; }
         no++;
         if (x.error.code === "unsure" || x.error.code === "running") doing[key] = "unsure";
         else why = x.error.message;
@@ -395,7 +479,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
       if (no === part.length && !many.stop) many.stop = why || "No clear answer came, so I stopped there.";
       tellClaude();
     }).catch(function () {
-      part.forEach(function (r) { doing[r.id + ":" + t[0]] = "unsure"; });
+      part.forEach(function (j) { doing[j.key] = "unsure"; });
       many.stop = "An answer got lost, so I stopped there. Nothing is charged twice.";
       many.lost = true;
     }).then(function () {
@@ -406,14 +490,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
 
   function endMany() {
     var m = many, n = m.left.length;
-    m.left.forEach(function (r) { delete doing[r.id + ":" + m.t[0]]; });
+    m.left.forEach(function (j) { delete doing[j.key]; });
     many = null;
-    // Those not reached stay ticked. The others are done with.
-    var keep = {};
-    m.left.forEach(function (r) { keep[r.id] = true; });
-    ticked = keep;
-    note = m.stop && m.stop !== "user" ? m.stop + (n ? " " + plural(n, "person was", "people were") + " not looked up." : "") : m.why || "";
-    live.textContent = plural(m.found, m.t[2]) + " found for " + plural(m.done, "person", "people") + ". " + note;
+    // The ticks stay, so the next step can be Download, or Reveal again for those not reached.
+    note = m.stop && m.stop !== "user" ? m.stop + (n ? " " + plural(n, "contact was", "contacts were") + " not looked up." : "") : m.why || "";
+    live.textContent = plural(m.found, "contact") + " found. " + note;
     draw();
     if (running) return;
     // A lost answer: look, free, what did arrive. Also reads the true balance when presses ran side by side.
@@ -430,7 +511,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
 
   function tickBox(label, on, off, fn) {
     var b = el("input"); b.type = "checkbox"; b.checked = on; b.disabled = off; b.setAttribute(ARIA, label);
-    b.onchange = function () { note = ""; fn(b.checked); draw(); };
+    b.onchange = function () { note = ""; said = ""; byHand = ""; fn(b.checked); draw(); };
     return b;
   }
 
@@ -440,24 +521,28 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
     if (many) {
       var b = button(many.stop ? "Stopping…" : "Stop", "", function () { many.stop = "user"; draw(); }, Boolean(many.stop) || !many.left.length);
       b.setAttribute(ARIA, "Stop after the ones being looked up now");
-      return [add(line, el("span", "", "Getting " + many.t[2] + "s, " + (many.all - many.left.length) + " of " + many.all + "…"), add(el("div", "acts"), b))];
+      return [add(line, el("span", "", "Getting " + many.what + ", " + (many.all - many.left.length) + " of " + many.all + "…"), add(el("div", "acts"), b))];
     }
-    var can = page.filter(canTick), all = can.length > 0 && can.every(function (r) { return ticked[r.id]; });
-    var box = tickBox("Tick everyone shown", all, !can.length, function (on) { can.forEach(function (r) { if (on) ticked[r.id] = true; else delete ticked[r.id]; }); });
+    var all = page.every(function (r) { return ticked[r.id]; });
+    var box = tickBox("Tick everyone shown", all, false, function (on) { page.forEach(function (r) { if (on) ticked[r.id] = true; else delete ticked[r.id]; }); });
     add(line, add(el("label", "tick"), box, el("span", n ? "" : "dim", n ? n + " ticked" : "Tick all " + page.length)));
     var acts = el("div", "acts"), short = [];
-    if (n && prices) TYPES.forEach(function (t) {
+    function choice(label, phone, say, cost, types) {
+      var no = spare() < cost, b = add(button("", "all", function () { getMany(types); }, no), el("span", "off", label), el("span", "on", phone));
+      b.setAttribute(ARIA, "Reveal " + say + ", up to " + cr(cost));
+      add(acts, add(el("div", "pick"), b, el("div", "price", "up to " + cr(cost))));
+      if (no) short.push(types.length > 1 ? "both" : types[0][3] + "s");
+    }
+    var sets = n && prices ? TYPES.filter(function (t) { return typeof prices[t[0]] === "number" && open(t).length; }) : [], sum = 0;
+    sets.forEach(function (t) {
       var k = open(t).length, cost = k * prices[t[0]];
-      if (!k || typeof prices[t[0]] !== "number") return;
-      var no = spare() < cost, b = button("Get " + plural(k, t[0] === "phone_no" ? "phone" : "email") + " · up to " + cr(cost), "all", function () { getMany(t); }, no);
-      b.setAttribute(ARIA, "Get " + plural(k, t[2]) + ", up to " + cr(cost));
-      add(acts, b);
-      if (no) short.push(plural(k, t[2]) + " can cost up to " + cr(cost));
+      sum += cost;
+      choice("Reveal " + plural(k, t[3]), "Reveal " + plural(k, t[0] === "phone_no" ? "phone" : "email"), plural(k, t[2]), cost, [t]);
     });
-    if (acts.childNodes.length) add(line, acts);
-    return [line, short.length ? el("p", "dim small", short.join(", and ") + ". You have " + spare() + ". Untick some to go on.") : null];
+    if (sets.length > 1) choice("Reveal both", "Reveal both", sets.map(function (t) { return plural(open(t).length, t[2]); }).join(" and "), sum, sets);
+    if (sets.length) add(line, acts);
+    return [line, short.length ? el("p", "dim small", "You have " + cr(spare()) + ", not enough for " + short.join(" or ") + ". Untick some to go on.") : null];
   }
-  function canTick(r) { return TYPES.some(function (t) { return !((r.id + ":" + t[0]) in got); }); }
 
   /** What is left once the look-ups still running, or waiting their turn, are paid. */
   function spare() {
@@ -526,12 +611,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
     } else if (d) b = button(d === "check" ? "Checking…" : d === "wait" ? "Waiting…" : "Looking…", "get", null, true);
     else if (typeof price !== "number") {
       if (!loading) return add(td, el("span", "dim small", "Price not loaded"));
-      b = button(t[3] + " · …", "get", null, true);
+      b = button("Reveal " + t[3], "get", null, true);
     } else {
       // The export looked for it and it isn't there.
       if (kind === "export" && (asked.types || []).indexOf(t[0]) >= 0) add(td, el("div", "dim small", "Not found yet"));
-      b = button(t[3] + " · " + cr(price), "get", function () { reveal(row, t); }, spare() < price);
-      b.setAttribute(ARIA, "Get " + t[2] + " for " + row.name + ", " + cr(price) + " if found");
+      b = button("Reveal " + t[3], "get", function () { reveal(row, t); }, spare() < price);
+      b.setAttribute(ARIA, "Reveal " + t[3] + " for " + row.name + ", " + cr(price) + " if found");
+      return add(td, b, el("div", "price", cr(price)));
     }
     return add(td, b);
   }
@@ -543,8 +629,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
     if (!rows.length) return;
     var list = kind === "list", canGet = Boolean(calls.contact) && !list, page = rows.slice(at * SHOW, (at + 1) * SHOW);
     var table = el("table"), hr = el("tr"), body = el("tbody");
-    [["Person", "w1"]].concat(list ? [] : [["Company", "w2"]], canGet || list ? cols.map(function (t) { return [t[1], ""]; }) : []).forEach(function (h) {
-      var th = el("th", h[1], h[0]); th.scope = "col"; add(hr, th);
+    [["Person", "w1"]].concat(list ? [] : [["Company", "w2"]], canGet || list ? cols.map(function (t) { return [t[1], "", !list && prices && typeof prices[t[0]] === "number" ? cr(prices[t[0]]) : ""]; }) : []).forEach(function (h) {
+      var th = el("th", h[1], h[0]); th.scope = "col"; if (h[2]) add(th, el("div", "dim", h[2])); add(hr, th);
     });
     page.forEach(function (row) {
       var face = el("span", "face", initials(row.name));
@@ -553,7 +639,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
       // On a phone the company column is hidden and its name joins this line.
       if (row.company) { var co = el("span", "on", (row.title ? ", " : "") + row.company); job.appendChild(co); job.title += (row.title ? ", " : "") + row.company; }
       var who = el("div", "who");
-      if (canGet && prices) add(who, add(el("label", "tick"), tickBox("Tick " + row.name, Boolean(ticked[row.id]), Boolean(many) || !canTick(row), function (on) { if (on) ticked[row.id] = true; else delete ticked[row.id]; })));
+      if (canGet && prices) add(who, add(el("label", "tick"), tickBox("Tick " + row.name, Boolean(ticked[row.id]), Boolean(many), function (on) { if (on) ticked[row.id] = true; else delete ticked[row.id]; })));
       add(who, face, add(el("div"), cutText("name", row.name || "Name not shown"), list ? null : job));
       var tr = add(el("tr"), add(el("td", "w1"), who), list ? null : add(el("td", "w2 off"), cutText("", row.company || ""), cutText("dim small", row.location || "")));
       if (canGet || list) cols.forEach(function (t) { add(tr, cell(row, t)); });
@@ -563,7 +649,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
 
     var from = at * SHOW + 1;
     var left = add(el("div"), el("div", "", start > 1 ? "Page " + start + " of the search, " + rows.length + " people" : "People " + from + " to " + (from + page.length - 1) + " of " + Math.max(total, rows.length)));
-    var money = [foot, credits !== null ? cr(credits) + " left" : ""].filter(Boolean).join(" · ");
+    var cost = canGet && prices ? TYPES.filter(function (t) { return typeof prices[t[0]] === "number"; }).map(function (t, i) { return (i ? t[1].toLowerCase() : t[1]) + " " + cr(prices[t[0]]); }).join(", ") : "";
+    var money = [foot || cost, credits !== null ? cr(credits) + " left" : ""].filter(Boolean).join(" · ");
     if (money) add(left, el("div", "dim small", money));
 
     var nav = el("div", "pages"), b, rest = total - rows.length;
@@ -585,10 +672,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
     if (!msg && kind === "export" && (asked.types || []).indexOf("email") >= 0) msg = "Personal emails are on the full list in PeakAI.";
     if (!msg && kind === "export" && exported > rows.length) msg = "This table shows the first " + rows.length + ". Everyone is on the full list in PeakAI.";
     var title = list ? LIST[cols[0][0]] + "s for your list" : plural(kind === "export" ? exported : total, "person", "people") + (kind === "export" ? " exported" : " found");
-    view.replaceChildren(top(title, line, url));
+    view.replaceChildren(top(title, line, url, saveButton()));
+    if (cost) view.appendChild(el("p", "costs", cost + ". You pay only if we find it." + (credits !== null ? " " + cr(credits) + " left." : "")));
     if (canGet && prices) add.apply(null, [view].concat(manyLine(page)));
     view.appendChild(table);
     if (msg) { var m = el("p", note ? "bad small" : "dim small", msg); m.style.marginTop = "12px"; if (note) m.setAttribute("role", "alert"); view.appendChild(m); }
+    if (said) { var q = el("p", "dim small", said); q.style.marginTop = "12px"; view.appendChild(q); }
+    if (byHand) { var t = el("textarea"); t.readOnly = true; t.value = byHand; t.setAttribute(ARIA, "The people, to copy"); view.appendChild(t); }
     if (canGet && !prices && !loading) view.appendChild(button("Load prices, free", "", function () { note = ""; load(); }));
     view.appendChild(add(el("div", "end"), left, nav));
     if (focus) app.querySelectorAll("button, input").forEach(function (x) { if (x.getAttribute(ARIA) === focus) x.focus(); });

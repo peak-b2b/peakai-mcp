@@ -27,8 +27,9 @@ export const UI_RESOURCES = [
     description: "Draws people search results, exports and bulk look-ups as a table.",
     mimeType: MCP_APP_MIME,
     text: PEOPLE_TABLE_HTML,
-    // Nothing is loaded from outside, so no outside address is allowed.
-    _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true } },
+    // Nothing is loaded from outside, so no outside address is allowed. Writing to the
+    // clipboard is for the Copy button, where an app can't save a file.
+    _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] }, permissions: { clipboardWrite: {} }, prefersBorder: true } },
   },
 ];
 
@@ -158,7 +159,7 @@ const DIRECTORY_TEXT: Record<string, { description: string; readOnly: boolean }>
   people_table_contact: {
     description:
       "The buttons for work emails and mobile numbers on the people table, for one person or for the people the user ticked, used when the user presses one. " +
-      "Uses credits: each contact found is charged, at most the total on the button; nothing found costs 0, and the same contact is not charged twice.",
+      "Uses credits: each contact found is charged, at most the total shown for that press; nothing found costs 0, and the same contact is not charged twice.",
     readOnly: false,
   },
   people_table_next: {

@@ -46,7 +46,7 @@ const SERVER_INSTRUCTIONS = [
   "- Show the user the filters used and the credits spent.",
   "",
   "PEOPLE TABLE:",
-  "- Some apps draw lead_search results as a table, with a button for each work email and phone number, and ticks to get several at once. The user presses those themselves. Don't reveal contacts for them unless they ask.",
+  "- Some apps draw lead_search results as a table, with a Reveal button for each work email and phone number, and ticks to get several at once. The user presses those themselves. Don't reveal contacts for them unless they ask.",
   "- Those apps also draw bulk_lookup and export_leads results in that table, so there is no need to write the whole list out again.",
   "",
   "TEAM (organisation admins only):",
