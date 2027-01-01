@@ -7,7 +7,8 @@
  * Rules it keeps:
  *  - Never a blank box: the HTML itself starts as a loading table with words in
  *    it, and every failure ends in a sentence.
- *  - Every button that spends credits has its cost on it. One look-up at a time.
+ *  - Every button that spends credits has its cost on it, and closes while its look-up runs.
+ *  - Every row has the same height and every button sits in its own column.
  *  - It never retries a paid call. When an answer doesn't arrive it says so and
  *    offers a free check instead.
  *  - Going back a page uses the copy it already has, so it costs nothing.
@@ -21,6 +22,7 @@ export const PEOPLE_TABLE_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>PeakAI people</title>
 <style>
 :root {
@@ -48,52 +50,59 @@ export const PEOPLE_TABLE_HTML = `<!doctype html>
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; }
 body { font: 14px/1.4 var(--font-sans, system-ui, sans-serif); color: var(--text); }
-#app { padding: 14px; min-height: 120px; }
-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 10px; }
-h1 { font-size: 16px; font-weight: 600; margin: 0; }
-.brand { color: var(--brand); font-weight: 700; }
+#app { padding: 16px; min-height: 120px; }
+.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+h1 { font-size: 16px; line-height: 1.4; font-weight: 600; margin: 0; }
+p { margin: 2px 0 0; }
 .dim { color: var(--dim); }
 .small { font-size: 12px; }
-.tag { font-size: 12px; background: var(--soft); color: var(--dim); border-radius: 6px; padding: 1px 7px; }
+.cut { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-th { text-align: left; font-size: 12px; font-weight: 500; color: var(--dim); padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); }
-td { padding: 10px 10px 10px 0; border-bottom: 1px solid var(--line); vertical-align: middle; overflow-wrap: anywhere; }
+th { height: 32px; padding: 0 12px 0 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--dim); border-bottom: 1px solid var(--line); }
+td { height: 60px; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
 th:last-child, td:last-child { padding-right: 0; }
-.c1 { width: 25%; } .c2 { width: 17%; } .c3 { width: 17%; }
+.w1 { width: 33%; } .w2 { width: 24%; }
+.who { display: flex; align-items: center; gap: 10px; }
+.who > div { min-width: 0; flex: 1 1 0; }
+.face { flex: 0 0 32px; width: 32px; height: 32px; line-height: 32px; border-radius: 50%; text-align: center; font-size: 12px; font-weight: 600; background: var(--soft); color: var(--dim); }
 .name { font-weight: 600; }
-.acts { display: flex; flex-wrap: wrap; gap: 6px; }
-button, a.btn { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; text-decoration: none; }
-button.pay { color: var(--brand); background: var(--brand-soft); border-color: transparent; }
-button:disabled { cursor: default; opacity: .55; }
+.on { display: none; }
+button { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; height: 32px; padding: 0 10px; cursor: pointer; white-space: nowrap; }
+button.get { width: 124px; padding: 0; color: var(--brand); }
+button.get:hover:enabled { background: var(--brand-soft); border-color: transparent; }
+button.next { color: var(--brand); }
+button:disabled { cursor: default; opacity: .5; }
+a { color: var(--dim); font-size: 13px; text-decoration: none; white-space: nowrap; }
+a:hover { text-decoration: underline; }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.got { user-select: all; font-weight: 500; }
-.line { width: 100%; }
+.got { user-select: all; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
 .bad { color: var(--bad); }
-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
-.pager { display: flex; flex-wrap: wrap; gap: 6px; }
-.say { background: var(--soft); border-radius: 10px; padding: 16px; }
-.say p { margin: 0 0 4px; } .say p:last-child { margin: 0; }
-.say .acts { margin-top: 10px; }
+.end { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; margin-top: 12px; }
+.pages { white-space: nowrap; text-align: right; }
+.pages > * + * { margin-left: 8px; }
+.pages > span { white-space: normal; }
 .bar { display: block; height: 10px; border-radius: 5px; background: var(--soft); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (max-width: 560px) {
-  thead { display: none; }
-  table, tbody, tr, td { display: block; width: auto; }
-  tr { border-bottom: 1px solid var(--line); padding: 10px 0; }
-  td { border: 0; padding: 0; }
-  td.acts-cell { margin-top: 8px; }
-  button, a.btn { min-height: 44px; display: inline-flex; align-items: center; }
-  .acts > button { flex: 1 1 130px; justify-content: center; }
+  thead, .off { display: none; }
+  .on { display: inline; }
+  table, tbody { display: block; }
+  tr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  td { display: block; height: auto; border: 0; padding: 0; flex: 1 1 0; min-width: 0; }
+  td.w1 { flex: 0 0 100%; width: 100%; }
+  button, button.get { height: 44px; }
+  button.get { width: 100%; }
+  .end { align-items: center; }
 }
 </style>
 </head>
 <body>
 <div id="app">
-  <header><h1><span class="brand">PeakAI</span> people</h1><span class="dim" id="wait">Finding people…</span></header>
+  <div class="top"><div><h1>Finding people…</h1><p class="dim small" id="wait">PeakAI is searching.</p></div></div>
   <table aria-hidden="true"><tbody>
-    <tr><td class="c1"><span class="bar"></span></td><td class="c2"><span class="bar"></span></td><td class="c3"><span class="bar"></span></td><td><span class="bar"></span></td></tr>
-    <tr><td><span class="bar"></span></td><td><span class="bar"></span></td><td><span class="bar"></span></td><td><span class="bar"></span></td></tr>
-    <tr><td><span class="bar"></span></td><td><span class="bar"></span></td><td><span class="bar"></span></td><td><span class="bar"></span></td></tr>
+    <tr><td class="w1"><div class="who"><span class="face"></span><div><span class="bar"></span></div></div></td><td class="w2"><span class="bar"></span></td><td><span class="bar"></span></td><td><span class="bar"></span></td></tr>
+    <tr><td class="w1"><div class="who"><span class="face"></span><div><span class="bar"></span></div></div></td><td class="w2"><span class="bar"></span></td><td><span class="bar"></span></td><td><span class="bar"></span></td></tr>
+    <tr><td class="w1"><div class="who"><span class="face"></span><div><span class="bar"></span></div></div></td><td class="w2"><span class="bar"></span></td><td><span class="bar"></span></td><td><span class="bar"></span></td></tr>
   </tbody></table>
 </div>
 <div id="live" class="sr" role="status" aria-live="polite"></div>
@@ -102,7 +111,8 @@ footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
   "use strict";
   var app = document.getElementById("app");
   var live = document.getElementById("live");
-  var TYPES = [["work_email", "Work email", "work email"], ["phone_no", "Phone", "phone number"]];
+  var TYPES = [["work_email", "Work email", "work email", "Email"], ["phone_no", "Phone", "phone number", "Phone"]];
+  var ARIA = "aria-label";
   var PAID_WAIT = 90000, FREE_WAIT = 20000;
 
   // ---- talking to the chat app ----
@@ -135,7 +145,7 @@ footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
       return;
     }
     if (m.method === "ui/notifications/tool-result") onResult(m.params || {});
-    else if (m.method === "ui/notifications/tool-cancelled") { if (!pages.length) sayOnly("The search was stopped.", "No table to show."); }
+    else if (m.method === "ui/notifications/tool-cancelled") { if (!pages.length) sayOnly("The search was stopped", "No table to show."); }
     else if (m.method === "ui/notifications/host-context-changed") look(m.params || {});
   });
 
@@ -156,7 +166,7 @@ footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
   }
 
   // ---- what is on the table ----
-  var pages = [], at = 0, credits = null, prices = {}, got = {}, doing = {}, busy = false, note = "", calls = {};
+  var pages = [], at = 0, credits = null, prices = {}, got = {}, doing = {}, running = 0, mixed = false, note = "", calls = {};
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -170,7 +180,7 @@ footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
 
   function link(url, text) {
     if (!/^https:\\/\\//.test(url || "")) return null;
-    var a = el("a", "btn", text);
+    var a = el("a", "", text + " ↗");
     a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
     a.onclick = function (ev) {
       if (!host.openLinks) return;
@@ -180,18 +190,16 @@ footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
     return a;
   }
 
-  function head(data) {
-    var h = add(el("header"), add(el("h1"), el("span", "brand", "PeakAI"), document.createTextNode(" people")));
-    if (data && typeof data.total === "number") add(h, el("span", "dim", data.total + (data.total === 1 ? " match" : " matches") + (data.filters ? " for " + data.filters : "")));
-    if (data && data.test) add(h, el("span", "tag", "Test data, not real people"));
-    return h;
+  /** Title and one quiet line on the left, one link on the right. The same on every screen. */
+  function top(title, line, test, url, urlText) {
+    return add(el("div", "top"),
+      add(el("div"), el("h1", "", title), line ? el("p", "dim", line) : null, test ? el("p", "dim small", "Test data, not real people") : null),
+      link(url, urlText));
   }
 
   /** A sentence instead of a table. Used for every state that has no rows. */
-  function sayOnly(title, more, extra, data) {
-    var box = add(el("div", "say"), el("p", "name", title), more ? el("p", "dim", more) : null);
-    if (extra) add(box, add(el("div", "acts"), extra));
-    app.replaceChildren(head(data), box);
+  function sayOnly(title, more, test, url, urlText) {
+    app.replaceChildren(top(title, more, test, url, urlText));
     live.textContent = title + " " + (more || "");
     size();
   }
@@ -200,17 +208,17 @@ footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
     var d = res.structuredContent;
     if (!d) { try { d = JSON.parse(res.content[0].text); } catch (e) { d = null; } }
     if (d && d.view === "people_table" && d.error) return fail(d);
-    if (res.isError) return sayOnly("The search didn't work.", (res.content && res.content[0] && res.content[0].text) || "Ask Claude to try again.");
-    if (!d || d.view !== "people_table" || !Array.isArray(d.leads)) return sayOnly("This table couldn't be drawn.", "The people are in Claude's written answer.");
-    if (!d.total) return sayOnly("No one matches this search.", "No credits were used. Ask Claude to use fewer or wider filters.", null, d);
-    if (!d.leads.length) return sayOnly("There's no one on this page.", "No credits were used.", null, d);
+    if (res.isError) return sayOnly("The search didn't work", (res.content && res.content[0] && res.content[0].text) || "Ask Claude to try again.");
+    if (!d || d.view !== "people_table" || !Array.isArray(d.leads)) return sayOnly("This table couldn't be drawn", "The people are in Claude's written answer.");
+    if (!d.total) return sayOnly("No one found", "No credits were used. Ask Claude for a wider search.", d.test);
+    if (!d.leads.length) return sayOnly("No one on this page", "No credits were used.", d.test);
     pages = [d]; at = 0; credits = d.credits; prices = d.prices || {};
     draw();
     restore(d.search_id);
   }
   function fail(d) {
-    if (d.error.code === "out_of_credits") return sayOnly("You don't have enough credits for this.", d.error.message, link(d.view_url, "Add credits in PeakAI"), { test: d.test });
-    sayOnly("The search didn't work.", d.error.message, null, { test: d.test });
+    if (d.error.code === "out_of_credits") return sayOnly("Not enough credits", d.error.message.replace("Not enough credits. ", ""), d.test, d.view_url, "Add credits");
+    sayOnly("The search didn't work", d.error.message, d.test);
   }
 
   /** Opened again later: bring back what was already paid for. Free. */
@@ -230,8 +238,9 @@ footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
 
   function reveal(row, t) {
     var key = row.id + ":" + t[0];
-    if (busy || doing[key] || key in got) return;
-    busy = true; doing[key] = "run"; note = "";
+    if (doing[key] || key in got) return;
+    doing[key] = "run"; note = ""; running++;
+    if (running > 1) mixed = true;
     draw();
     call(calls.reveal, { search_id: pages[0].search_id, lead_id: row.id, type: t[0], price_shown: prices[t[0]] }, PAID_WAIT).then(function (res) {
       var d = res.structuredContent || {};
@@ -245,7 +254,18 @@ footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
         live.textContent = d.value ? row.name + ", " + t[2] + ": " + d.value : "No " + t[2] + " found for " + row.name + ". Not charged.";
         tellClaude();
       }
-    }, function () { doing[key] = "unsure"; }).then(function () { busy = false; draw(); });
+    }, function () { doing[key] = "unsure"; }).then(function () {
+      running--;
+      draw();
+      // Several ran side by side, so their balances may have come back out of order. Read the true one, free.
+      if (!running && mixed) { mixed = false; restore(pages[0].search_id); }
+    });
+  }
+
+  /** What is left once the look-ups still running are paid. */
+  function spare() {
+    if (!credits) return Infinity;
+    return Object.keys(doing).reduce(function (n, k) { return doing[k] === "run" ? n - (prices[k.split(":")[1]] || 0) : n; }, credits.remaining);
   }
 
   /** No answer came, so it may or may not be paid. Look, free, before the button opens again. */
@@ -273,11 +293,10 @@ footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
   }
 
   function go(n) {
-    if (busy) return;
     if (n < pages.length) { at = n; note = ""; draw(); return; }
     var next = pages[pages.length - 1].next_page;
-    if (!next) return;
-    busy = true; note = ""; doing.page = "run";
+    if (!next || doing.page) return;
+    note = ""; doing.page = "load";
     draw();
     call(calls.page, { search_id: pages[0].search_id, page: next.page }, PAID_WAIT).then(function (res) {
       var d = res.structuredContent || {};
@@ -286,67 +305,79 @@ footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
       if (d.error) note = d.error.message;
       else if (res.isError || !Array.isArray(d.leads)) doing.page = "unsure";
       else { pages.push(d); at = pages.length - 1; live.textContent = "Page " + d.page; }
-    }, function () { doing.page = "unsure"; }).then(function () { busy = false; draw(); });
+    }, function () { doing.page = "unsure"; }).then(draw);
   }
 
-  function contact(row) {
-    var box = el("div", "acts");
-    TYPES.forEach(function (t) {
-      var key = row.id + ":" + t[0], price = prices[t[0]], d = doing[key];
-      if (key in got) add(box, got[key] ? el("span", "line got", got[key]) : el("span", "line dim small", "No " + t[2] + " found. Not charged."));
-      else if (d === "unsure") add(box, el("span", "line small", "No answer yet for the " + t[2] + ". It may have been charged."), button("Check, free", "", function () { check(key); }, busy));
-      else if (d) add(box, button(d === "check" ? "Checking…" : "Looking…", "pay", null, true));
-      else if (!calls.reveal || typeof price !== "number") return;
-      else {
-        var b = button(t[1] + " · " + cr(price), "pay", function () { reveal(row, t); }, busy || (credits && credits.remaining < price));
-        b.setAttribute("aria-label", "Get " + t[2] + " for " + row.name + ", " + cr(price) + " if found");
-        add(box, b);
-      }
-    });
-    if (!box.firstChild) add(box, el("span", "dim small", "Ask Claude for a contact."));
-    return box;
+  /** One contact of one person: a button, the value, or a short word on why not. */
+  function cell(row, t) {
+    var td = el("td"), key = row.id + ":" + t[0], price = prices[t[0]], d = doing[key];
+    if (key in got) return add(td, got[key] ? el("span", "got", got[key]) : el("span", "dim small", "Not found, free"));
+    var b;
+    if (d === "unsure") {
+      add(td, el("div", "small", "May be charged"));
+      b = button("Check, free", "get", function () { check(key); });
+      b.setAttribute(ARIA, "No answer came for the " + t[2] + " of " + row.name + ", and it may have been charged. Check, free");
+    } else if (d) b = button(d === "check" ? "Checking…" : "Looking…", "get", null, true);
+    else {
+      b = button(t[3] + " · " + cr(price), "get", function () { reveal(row, t); }, spare() < price);
+      b.setAttribute(ARIA, "Get " + t[2] + " for " + row.name + ", " + cr(price) + " if found");
+    }
+    return add(td, b);
   }
+
+  function cutText(cls, text) { var e = el("span", "cut " + cls, text); e.title = text; return e; }
+  function initials(name) { return (name || "?").split(/\\s+/).slice(0, 2).map(function (w) { return w.charAt(0); }).join("").toUpperCase(); }
 
   function draw() {
     var p = pages[at];
     if (!p) return;
+    var canGet = Boolean(calls.reveal);
     var table = el("table"), hr = el("tr"), body = el("tbody");
-    [["Person", "c1"], ["Company", "c2"], ["Location", "c3"], ["Contact, paid only if found", ""]].forEach(function (h) {
+    [["Person", "w1"], ["Company", "w2"]].concat(canGet ? TYPES.map(function (t) { return [t[1], ""]; }) : []).forEach(function (h) {
       var th = el("th", h[1], h[0]); th.scope = "col"; add(hr, th);
     });
     p.leads.forEach(function (row) {
-      var last = add(el("td", "acts-cell"), contact(row));
-      add(body, add(el("tr"),
-        add(el("td"), el("div", "name", row.name || "Name not shown"), el("div", "dim small", row.title || "")),
-        el("td", "", row.company || ""), el("td", "dim", row.location || ""), last));
+      var face = el("span", "face", initials(row.name));
+      face.setAttribute("aria-hidden", "true");
+      var job = cutText("dim small", row.title || "");
+      // On a phone the company column is hidden and its name joins this line.
+      if (row.company) { var co = el("span", "on", (row.title ? ", " : "") + row.company); job.appendChild(co); job.title += (row.title ? ", " : "") + row.company; }
+      var tr = add(el("tr"),
+        add(el("td", "w1"), add(el("div", "who"), face, add(el("div"), cutText("name", row.name || "Name not shown"), job))),
+        add(el("td", "w2 off"), cutText("", row.company || ""), cutText("dim small", row.location || "")));
+      if (canGet) TYPES.forEach(function (t) { add(tr, cell(row, t)); });
+      add(body, tr);
     });
     add(table, add(el("thead"), hr), body);
 
-    var left = el("div");
-    if (credits) add(left, el("div", "", cr(credits.used) + " used here · " + credits.remaining + " left"));
-    var low = TYPES.filter(function (t) { return credits && prices[t[0]] > credits.remaining; }).map(function (t) { return t[2]; });
-    if (low.length) add(left, el("div", "small dim", "Not enough left for a " + low.join(" or ") + "."));
+    var from = (p.page - 1) * pages[0].count + 1, next = pages[pages.length - 1].next_page;
+    var left = add(el("div"), el("div", "", "People " + from + " to " + (from + p.leads.length - 1) + " of " + p.total));
+    if (credits) add(left, el("div", "dim small", cr(credits.remaining) + " left, " + credits.used + " used here"));
 
-    var pager = el("div", "pager"), last = pages[pages.length - 1], next = last.next_page;
-    if (at > 0) add(pager, button("Back, free", "", function () { go(at - 1); }, busy));
-    if (at < pages.length - 1) add(pager, button("Next, free", "", function () { go(at + 1); }, busy));
-    else if (doing.page === "unsure") add(pager, el("span", "small", "The next page didn't arrive. It may have been charged. Ask Claude for your balance."));
-    else if (next && calls.page) add(pager, button(doing.page ? "Loading…" : "Next " + next.rows + " people · " + cr(next.cost), "pay", function () { go(pages.length); }, busy || (credits && credits.remaining < next.cost)));
-    add(pager, link(p.view_url, "Open in PeakAI"));
+    var nav = el("div", "pages"), b;
+    if (at > 0) { b = button("‹", "", function () { go(at - 1); }); b.setAttribute(ARIA, "Back a page, free"); add(nav, b); }
+    if (at < pages.length - 1) { b = button("›", "", function () { go(at + 1); }); b.setAttribute(ARIA, "Next page, free"); add(nav, b); }
+    else if (doing.page === "unsure") add(nav, el("span", "small", "The next page didn't arrive, and it may be charged. Ask Claude for your balance."));
+    else if (next && calls.page) add(nav, button(doing.page ? "Loading…" : "Next " + next.rows + " · " + cr(next.cost) + " ›", "next", function () { go(pages.length); }, doing.page || spare() < next.cost));
 
-    var from = (p.page - 1) * pages[0].count + 1;
-    var focus = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute("aria-label");
-    app.replaceChildren(head(p), table, add(el("footer"), left, pager), el("div", "dim small", "Showing " + from + " to " + (from + p.leads.length - 1) + " of " + p.total));
-    if (note) app.insertBefore(el("div", "bad", note), app.lastChild).setAttribute("role", "alert");
-    if (focus) app.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("aria-label") === focus) b.focus(); });
+    var msg = note;
+    if (!msg && !canGet) msg = "To get an email or phone number, ask Claude.";
+    var low = canGet && TYPES.filter(function (t) { return credits && prices[t[0]] > credits.remaining; }).map(function (t) { return t[2]; });
+    if (!msg && low && low.length) msg = "Not enough credits left for a " + low.join(" or ") + ".";
+
+    var focus = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute(ARIA);
+    app.replaceChildren(top(p.total + (p.total === 1 ? " person" : " people") + " found", p.filters, p.test, p.view_url, "Open in PeakAI"), table);
+    if (msg) { var m = el("p", note ? "bad small" : "dim small", msg); m.style.marginTop = "12px"; if (note) m.setAttribute("role", "alert"); app.appendChild(m); }
+    app.appendChild(add(el("div", "end"), left, nav));
+    if (focus) app.querySelectorAll("button").forEach(function (x) { if (x.getAttribute(ARIA) === focus) x.focus(); });
     size();
   }
 
   // ---- start ----
-  window.addEventListener("error", function () { if (!pages.length) sayOnly("This table couldn't be drawn.", "The people are in Claude's written answer."); });
+  window.addEventListener("error", function () { if (!pages.length) sayOnly("This table couldn't be drawn", "The people are in Claude's written answer."); });
   var slow = setTimeout(function () {
     var w = document.getElementById("wait");
-    if (w) w.textContent = "Still looking. Claude's written answer will have the people too.";
+    if (w) w.textContent = "Still searching. The people will also be in Claude's written answer.";
     size();
   }, 15000);
   if (window.ResizeObserver) new ResizeObserver(size).observe(app);
@@ -365,7 +396,7 @@ footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
     size();
   }).catch(function () {
     clearTimeout(slow);
-    if (!pages.length) sayOnly("This app couldn't load the table.", "The people are in Claude's written answer.");
+    if (!pages.length) sayOnly("This app couldn't load the table", "The people are in Claude's written answer.");
   });
 })();
 </script>

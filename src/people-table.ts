@@ -14,7 +14,7 @@ import { PEOPLE_TABLE_HTML } from "./people-table-view";
  */
 
 /** Chat apps may keep the page by its address, so change the address when the page changes. */
-export const PEOPLE_TABLE_URI = "ui://peakai/people-table-1.html";
+export const PEOPLE_TABLE_URI = "ui://peakai/people-table-2.html";
 export const MCP_APP_MIME = "text/html;profile=mcp-app";
 
 export const UI_RESOURCES = [
