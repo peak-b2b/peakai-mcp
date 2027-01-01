@@ -218,7 +218,7 @@ textarea { display: block; width: 100%; height: 120px; margin-top: 8px; font: 12
   // ---- what is on the table ----
   // rows: everyone loaded so far. next: the next people and their price, or null. got: contact values, null = not found.
   var SHOW = 10;
-  var rows = [], first = [], at = 0, start = 1, total = 0, search = "", line = "", url = "", next = null, credits = null, prices = null;
+  var rows = [], first = [], at = 0, start = 1, total = 0, search = "", line = "", url = "", next = null, ended = false, credits = null, prices = null;
   var got = {}, doing = {}, running = 0, mixed = false, note = "", calls = {}, loading = false;
   // kind: "search", "export" or "list". asked: what the tool was asked for. ticked: people chosen for one press.
   // many: the run for ticked people. cols: the contact columns. bad: list rows with no answer, and why.
@@ -345,7 +345,7 @@ textarea { display: block; width: 100%; height: 120px; margin-top: 8px; font: 12
       if (d.people.length >= rows.length) rows = d.people;
       Object.keys(d.contacts).forEach(function (k) { got[k] = d.contacts[k]; delete doing[k]; });
       d.running.forEach(function (k) { if (!doing[k]) doing[k] = "unsure"; });
-      credits = d.credits; prices = d.prices; next = d.next; line = d.filters || line; total = d.total || total; url = d.view_url || url;
+      credits = d.credits; prices = d.prices; next = d.next; ended = Boolean(d.ended); line = d.filters || line; total = d.total || total; url = d.view_url || url;
       return d;
     }).catch(function () { return null; }).then(function (d) { loading = false; draw(); return d; });
   }
@@ -584,6 +584,7 @@ textarea { display: block; width: 100%; height: 120px; margin-top: 8px; font: 12
       if (typeof d.credits === "number") credits = d.credits;
       if (d.prices) prices = d.prices;
       if (d.next !== undefined) next = d.next;
+      if (d.ended !== undefined) ended = d.ended;
       if (d.error) note = d.error.message;
       else if (res.isError || !Array.isArray(d.people)) note = "The next people didn't arrive. You can press again. They are never charged twice.";
       else if (!d.people.length) note = "No one new on that page, so it was free.";
@@ -660,7 +661,8 @@ textarea { display: block; width: 100%; height: 120px; margin-top: 8px; font: 12
       b = button(doing.page ? "Loading…" : "Next " + next.rows + " · " + cr(next.cost) + " ›", "next", more, doing.page || spare() < next.cost);
       b.setAttribute(ARIA, doing.page ? "Loading the next people" : "Next " + next.rows + " people, " + cr(next.cost));
       add(nav, b);
-    } else if (rest > 0 && !loading && start === 1 && kind === "search") add(nav, el("span", "dim small", "Ask Claude for the other " + rest));
+    } else if (ended) add(nav, el("span", "dim small", "No more to show"));
+    else if (rest > 0 && !loading && start === 1 && kind === "search") add(nav, el("span", "dim small", "Ask Claude for the other " + rest));
 
     var msg = note;
     if (!msg && !canGet && !list) msg = "To get an email or phone number, ask Claude.";

@@ -219,6 +219,8 @@ export interface LeadSearchResult {
   result_cap?: number;
   ignored_filters?: unknown;
   credits_charged?: number;
+  /** False when the search has nobody left to show. */
+  has_more?: boolean;
 }
 
 export interface CompanySearchFilters {
