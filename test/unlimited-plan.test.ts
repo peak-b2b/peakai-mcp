@@ -82,8 +82,10 @@ describe("unlimited plan", () => {
     it(`${new URL(host).hostname}: every account tool shows the backend's message, after one call`, async () => {
       respond = unlimitedAccount;
       const { tools } = await rpc(host, "tools/list");
-      assert.equal(tools.length, host.includes("thepeakai") ? 14 : 18);
-      for (const { name } of tools) {
+      // The people table's three button tools are checked in people-table.test.ts.
+      const chat = tools.filter((t: any) => !t.name.startsWith("people_table_"));
+      assert.equal(chat.length, host.includes("thepeakai") ? 14 : 18);
+      for (const { name } of chat) {
         assert.ok(ARGS[name], `no test input for ${name}`);
         paths = [];
         const out = await callTool(host, name);

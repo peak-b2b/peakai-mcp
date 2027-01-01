@@ -24,6 +24,7 @@ import {
   notFoundMessage,
 } from "./validate";
 import { TEAM_TOOLS } from "./team";
+import type { Guard } from "./people-guard";
 
 export interface ToolDef {
   name: string;
@@ -48,7 +49,14 @@ export interface ToolDef {
   /** Only when it differs from `free`: a free tool whose repeat call is not the same as one call. */
   idempotentHint?: boolean;
   inputSchema: { type: "object"; properties: Record<string, unknown>; required: string[] };
-  run: (args: Record<string, unknown>, ctx: { jwt: string; apiBase: string }) => Promise<unknown>;
+  run: (args: Record<string, unknown>, ctx: ToolContext) => Promise<unknown>;
+}
+
+export interface ToolContext {
+  jwt: string;
+  apiBase: string;
+  /** Only where the people table is on: keeps a contact from being charged twice (people-guard.ts). */
+  guard?: Guard;
 }
 
 const LINKEDIN_RE = /^https?:\/\/([\w-]+\.)*linkedin\.com\//i;
@@ -583,7 +591,7 @@ export const TOOLS: ToolDef[] = [
       },
       required: ["filters"],
     },
-    async run(args, { jwt, apiBase }) {
+    async run(args, { jwt, apiBase, guard }) {
       const filters = (args.filters ?? {}) as LeadSearchFilters;
       let size = typeof args.size === "number" && args.size > 0 ? Math.floor(args.size) : 10;
       if (size > 100) size = 100;
@@ -591,6 +599,10 @@ export const TOOLS: ToolDef[] = [
       const search_id =
         typeof args.search_id === "string" && args.search_id.trim() ? checkSearchId(args.search_id) : undefined;
       const r = await leadSearch(apiBase, jwt, filters, page, search_id, size);
+      // For the people table. The search is already paid for, so it never fails because of this.
+      await guard
+        ?.call("remember", { search_id: r.search_id, page, size, total: r.total, filters, leads: (r.leads ?? []).map((l) => ({ id: l.id, linkedin_url: l.linkedin_url })) })
+        .catch((e) => console.error("people table: search not remembered", e));
       // Every row on this page, compacted to id/name/title/company/location.
       const leads = (r.leads ?? []).map(compactLead);
       return {
@@ -699,7 +711,7 @@ export const TOOLS: ToolDef[] = [
       },
       required: ["lead_id", "types"],
     },
-    async run(args, { jwt, apiBase }) {
+    async run(args, { jwt, apiBase, guard }) {
       const raw_id = String(args.lead_id ?? "").trim();
       if (LINKEDIN_RE.test(raw_id)) {
         throw new Error("Pass the lead `id` from lead_search results, not a linkedin_url — lead_enrich resolves the id.");
@@ -719,6 +731,8 @@ export const TOOLS: ToolDef[] = [
       if (types.length === 0) {
         throw new Error("types must be a non-empty array of: phone_no, email, work_email");
       }
+      // With the people table on, a contact the user already got there is not paid for again.
+      if (guard) return await guard.call("enrich", { lead_id, types });
       return await leadEnrich(apiBase, jwt, lead_id, types);
     },
   },

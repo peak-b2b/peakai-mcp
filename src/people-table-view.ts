@@ -9,9 +9,10 @@
  *    it, and every failure ends in a sentence.
  *  - Every button that spends credits has its cost on it, and closes while its look-up runs.
  *  - Every row has the same height and every button sits in its own column.
- *  - It never retries a paid call. When an answer doesn't arrive it says so and
- *    offers a free check instead.
- *  - Going back a page uses the copy it already has, so it costs nothing.
+ *  - It never retries a paid call by itself. When an answer doesn't arrive it
+ *    says so and offers a free check. The server charges once either way.
+ *  - No price, no button: prices come from the server, free, when it opens.
+ *  - Paging through people it already has costs nothing.
  *  - Text from the server is only ever added as text, never as HTML.
  *
  * Inside the script below, write no backticks and no dollar-brace: the whole
@@ -59,7 +60,7 @@ p { margin: 2px 0 0; }
 .cut { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 th { height: 32px; padding: 0 12px 0 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--dim); border-bottom: 1px solid var(--line); }
-td { height: 60px; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+td { height: 56px; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
 th:last-child, td:last-child { padding-right: 0; }
 .w1 { width: 33%; } .w2 { width: 24%; }
 .who { display: flex; align-items: center; gap: 10px; }
@@ -145,7 +146,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
       return;
     }
     if (m.method === "ui/notifications/tool-result") onResult(m.params || {});
-    else if (m.method === "ui/notifications/tool-cancelled") { if (!pages.length) sayOnly("The search was stopped", "No table to show."); }
+    else if (m.method === "ui/notifications/tool-cancelled") { if (!rows.length) sayOnly("The search was stopped", "No table to show."); }
     else if (m.method === "ui/notifications/host-context-changed") look(m.params || {});
   });
 
@@ -166,7 +167,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
   }
 
   // ---- what is on the table ----
-  var pages = [], at = 0, credits = null, prices = {}, got = {}, doing = {}, running = 0, mixed = false, note = "", calls = {};
+  // rows: everyone loaded so far. next: the next people and their price, or null. got: contact values, null = not found.
+  var SHOW = 10;
+  var rows = [], first = [], at = 0, start = 1, total = 0, search = "", line = "", url = "", next = null, credits = null, prices = null;
+  var got = {}, doing = {}, running = 0, mixed = false, note = "", calls = {}, loading = false;
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -191,49 +195,45 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
   }
 
   /** Title and one quiet line on the left, one link on the right. The same on every screen. */
-  function top(title, line, test, url, urlText) {
-    return add(el("div", "top"),
-      add(el("div"), el("h1", "", title), line ? el("p", "dim", line) : null, test ? el("p", "dim small", "Test data, not real people") : null),
-      link(url, urlText));
+  function top(title, more, href) {
+    return add(el("div", "top"), add(el("div"), el("h1", "", title), more ? el("p", "dim", more) : null), link(href, "Open in PeakAI"));
   }
 
   /** A sentence instead of a table. Used for every state that has no rows. */
-  function sayOnly(title, more, test, url, urlText) {
-    app.replaceChildren(top(title, more, test, url, urlText));
+  function sayOnly(title, more, href) {
+    app.replaceChildren(top(title, more, href));
     live.textContent = title + " " + (more || "");
     size();
   }
 
+  /** The search answer, the same text every app gets. */
   function onResult(res) {
-    var d = res.structuredContent;
-    if (!d) { try { d = JSON.parse(res.content[0].text); } catch (e) { d = null; } }
-    if (d && d.view === "people_table" && d.error) return fail(d);
-    if (res.isError) return sayOnly("The search didn't work", (res.content && res.content[0] && res.content[0].text) || "Ask Claude to try again.");
-    if (!d || d.view !== "people_table" || !Array.isArray(d.leads)) return sayOnly("This table couldn't be drawn", "The people are in Claude's written answer.");
-    if (!d.total) return sayOnly("No one found", "No credits were used. Ask Claude for a wider search.", d.test);
-    if (!d.leads.length) return sayOnly("No one on this page", "No credits were used.", d.test);
-    pages = [d]; at = 0; credits = d.credits; prices = d.prices || {};
-    draw();
-    restore(d.search_id);
-  }
-  function fail(d) {
-    if (d.error.code === "out_of_credits") return sayOnly("Not enough credits", d.error.message.replace("Not enough credits. ", ""), d.test, d.view_url, "Add credits");
-    sayOnly("The search didn't work", d.error.message, d.test);
+    var text = (res.content && res.content[0] && res.content[0].text) || "", d = null;
+    if (res.isError) {
+      text = text.replace(/^Error: /, "");
+      return sayOnly(/not enough credits/i.test(text) ? "Not enough credits" : "The search didn't work", text.replace(/^Not enough credits\\. ?/, "") || "Ask Claude to try again.");
+    }
+    try { d = JSON.parse(text); } catch (e) { d = null; }
+    if (!d || !Array.isArray(d.leads) || !d.search_id) return sayOnly("This table couldn't be drawn", "The people are in Claude's written answer.");
+    if (!d.leads.length) return sayOnly(d.total ? "No one on this page" : "No one found", "No credits were used." + (d.total ? "" : " Ask Claude for a wider search."));
+    rows = d.leads; at = 0; start = d.page || 1; total = d.total || rows.length; search = d.search_id; url = d.view_url;
+    first = rows.map(function (r) { return r.id; });
+    load();
   }
 
-  /** Opened again later: bring back what was already paid for. Free. */
-  function restore(id) {
-    if (!calls.state) return Promise.resolve(false);
-    return call(calls.state, { search_id: id }, FREE_WAIT).then(function (res) {
+  /** Prices, balance, and what was already paid for. Free. Also how a table that is opened again gets everything back. */
+  function load() {
+    if (!calls.state) { draw(); return Promise.resolve(null); }
+    loading = true; draw();
+    return call(calls.state, { search_id: search, lead_ids: first }, FREE_WAIT).then(function (res) {
       var d = res.structuredContent;
-      if (res.isError || !d || !d.known) return false;
-      Object.keys(d.contacts).forEach(function (lead) {
-        Object.keys(d.contacts[lead]).forEach(function (t) { got[lead + ":" + t] = d.contacts[lead][t].value; delete doing[lead + ":" + t]; });
-      });
-      credits = d.credits;
-      draw();
+      if (res.isError || !d || !d.people) { note = (d && d.error && d.error.message) || ""; return null; }
+      if (d.people.length >= rows.length) rows = d.people;
+      Object.keys(d.contacts).forEach(function (k) { got[k] = d.contacts[k]; delete doing[k]; });
+      d.running.forEach(function (k) { if (!doing[k]) doing[k] = "unsure"; });
+      credits = d.credits; prices = d.prices; next = d.next; line = d.filters || line; total = d.total || total;
       return d;
-    }).catch(function () { return false; });
+    }).catch(function () { return null; }).then(function (d) { loading = false; draw(); return d; });
   }
 
   function reveal(row, t) {
@@ -242,12 +242,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
     doing[key] = "run"; note = ""; running++;
     if (running > 1) mixed = true;
     draw();
-    call(calls.reveal, { search_id: pages[0].search_id, lead_id: row.id, type: t[0], price_shown: prices[t[0]] }, PAID_WAIT).then(function (res) {
+    call(calls.contact, { search_id: search, lead_id: row.id, type: t[0], price_shown: prices[t[0]] }, PAID_WAIT).then(function (res) {
       var d = res.structuredContent || {};
       delete doing[key];
-      if (d.credits) credits = d.credits;
+      if (typeof d.credits === "number") credits = d.credits;
       if (d.prices) prices = d.prices;
-      if (d.error) note = d.error.message;
+      if (d.error && d.error.code !== "unsure" && d.error.code !== "running") note = d.error.message;
       else if (res.isError || !("value" in d)) doing[key] = "unsure";
       else {
         got[key] = d.value;
@@ -258,24 +258,23 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
       running--;
       draw();
       // Several ran side by side, so their balances may have come back out of order. Read the true one, free.
-      if (!running && mixed) { mixed = false; restore(pages[0].search_id); }
+      if (!running && mixed) { mixed = false; load(); }
     });
   }
 
   /** What is left once the look-ups still running are paid. */
   function spare() {
-    if (!credits) return Infinity;
-    return Object.keys(doing).reduce(function (n, k) { return doing[k] === "run" ? n - (prices[k.split(":")[1]] || 0) : n; }, credits.remaining);
+    if (credits === null) return Infinity;
+    return Object.keys(doing).reduce(function (n, k) { return doing[k] === "run" ? n - ((prices && prices[k.split(":")[1]]) || 0) : n; }, credits);
   }
 
   /** No answer came, so it may or may not be paid. Look, free, before the button opens again. */
   function check(key) {
-    doing[key] = "check"; draw();
-    restore(pages[0].search_id).then(function (d) {
-      if (!(key in got)) {
-        if (d && d.running.indexOf(key) < 0) { delete doing[key]; note = "That look-up didn't go through, and you weren't charged."; }
-        else doing[key] = "unsure";
-      }
+    doing[key] = "check"; note = "";
+    load().then(function (d) {
+      if (key in got) { tellClaude(); return; }
+      if (d && d.running.indexOf(key) < 0) { delete doing[key]; note = "That look-up gave no answer. You can press again. It is never charged twice."; }
+      else { doing[key] = "unsure"; note = "No answer yet. Check again in a minute, free."; }
       draw();
     });
   }
@@ -283,34 +282,43 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
   /** Lets Claude know what the user has on screen, for the next thing they ask. Sends no message. */
   function tellClaude() {
     if (!host.updateModelContext) return;
-    var lines = [];
-    pages.forEach(function (p) {
-      p.leads.forEach(function (r) {
-        TYPES.forEach(function (t) { var v = got[r.id + ":" + t[0]]; if (v) lines.push(r.name + " (" + r.company + "), " + t[2] + ": " + v); });
-      });
+    var lines = [], more = rows.filter(function (r) { return first.indexOf(r.id) < 0; });
+    rows.forEach(function (r) {
+      TYPES.forEach(function (t) { var v = got[r.id + ":" + t[0]]; if (v) lines.push(r.name + " (" + r.company + "), " + t[2] + ": " + v); });
     });
-    ask("ui/update-model-context", { content: [{ type: "text", text: "Contacts the user got on the people table:\\n" + lines.join("\\n") }] }, FREE_WAIT).catch(function () {});
+    var text = [];
+    if (lines.length) text.push("Contacts the user got on the people table, already paid for:\\n" + lines.join("\\n"));
+    if (more.length) text.push("More people the user loaded on the table (search_id " + search + "), already paid for:\\n" + more.map(function (r) { return r.name + ", " + (r.title || "") + ", " + (r.company || "") + ", lead id " + r.id; }).join("\\n"));
+    if (text.length) ask("ui/update-model-context", { content: [{ type: "text", text: text.join("\\n\\n") }] }, FREE_WAIT).catch(function () {});
   }
 
-  function go(n) {
-    if (n < pages.length) { at = n; note = ""; draw(); return; }
-    var next = pages[pages.length - 1].next_page;
+  function more() {
     if (!next || doing.page) return;
-    note = ""; doing.page = "load";
+    note = ""; doing.page = "run";
     draw();
-    call(calls.page, { search_id: pages[0].search_id, page: next.page }, PAID_WAIT).then(function (res) {
+    call(calls.next, { search_id: search, last_lead_id: rows[rows.length - 1].id, price_shown: next.cost }, PAID_WAIT).then(function (res) {
       var d = res.structuredContent || {};
       delete doing.page;
-      if (d.credits) credits = d.credits;
+      if (typeof d.credits === "number") credits = d.credits;
+      if (d.prices) prices = d.prices;
+      if (d.next !== undefined) next = d.next;
       if (d.error) note = d.error.message;
-      else if (res.isError || !Array.isArray(d.leads)) doing.page = "unsure";
-      else { pages.push(d); at = pages.length - 1; live.textContent = "Page " + d.page; }
-    }, function () { doing.page = "unsure"; }).then(draw);
+      else if (res.isError || !Array.isArray(d.people)) note = "The next people didn't arrive. You can press again. They are never charged twice.";
+      else if (!d.people.length) note = "No one new on that page, so it was free.";
+      else {
+        at = Math.floor(rows.length / SHOW);
+        rows = rows.concat(d.people);
+        if (d.total) total = d.total;
+        Object.keys(d.contacts || {}).forEach(function (k) { got[k] = d.contacts[k]; });
+        live.textContent = d.people.length + " more people";
+        tellClaude();
+      }
+    }, function () { delete doing.page; note = "The next people didn't arrive. You can press again. They are never charged twice."; }).then(draw);
   }
 
   /** One contact of one person: a button, the value, or a short word on why not. */
   function cell(row, t) {
-    var td = el("td"), key = row.id + ":" + t[0], price = prices[t[0]], d = doing[key];
+    var td = el("td"), key = row.id + ":" + t[0], price = prices ? prices[t[0]] : undefined, d = doing[key];
     if (key in got) return add(td, got[key] ? el("span", "got", got[key]) : el("span", "dim small", "Not found, free"));
     var b;
     if (d === "unsure") {
@@ -318,7 +326,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
       b = button("Check, free", "get", function () { check(key); });
       b.setAttribute(ARIA, "No answer came for the " + t[2] + " of " + row.name + ", and it may have been charged. Check, free");
     } else if (d) b = button(d === "check" ? "Checking…" : "Looking…", "get", null, true);
-    else {
+    else if (typeof price !== "number") {
+      if (!loading) return add(td, el("span", "dim small", "Price not loaded"));
+      b = button(t[3] + " · …", "get", null, true);
+    } else {
       b = button(t[3] + " · " + cr(price), "get", function () { reveal(row, t); }, spare() < price);
       b.setAttribute(ARIA, "Get " + t[2] + " for " + row.name + ", " + cr(price) + " if found");
     }
@@ -329,14 +340,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
   function initials(name) { return (name || "?").split(/\\s+/).slice(0, 2).map(function (w) { return w.charAt(0); }).join("").toUpperCase(); }
 
   function draw() {
-    var p = pages[at];
-    if (!p) return;
-    var canGet = Boolean(calls.reveal);
+    if (!rows.length) return;
+    var canGet = Boolean(calls.contact), page = rows.slice(at * SHOW, (at + 1) * SHOW);
     var table = el("table"), hr = el("tr"), body = el("tbody");
     [["Person", "w1"], ["Company", "w2"]].concat(canGet ? TYPES.map(function (t) { return [t[1], ""]; }) : []).forEach(function (h) {
       var th = el("th", h[1], h[0]); th.scope = "col"; add(hr, th);
     });
-    p.leads.forEach(function (row) {
+    page.forEach(function (row) {
       var face = el("span", "face", initials(row.name));
       face.setAttribute("aria-hidden", "true");
       var job = cutText("dim small", row.title || "");
@@ -350,31 +360,35 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
     });
     add(table, add(el("thead"), hr), body);
 
-    var from = (p.page - 1) * pages[0].count + 1, next = pages[pages.length - 1].next_page;
-    var left = add(el("div"), el("div", "", "People " + from + " to " + (from + p.leads.length - 1) + " of " + p.total));
-    if (credits) add(left, el("div", "dim small", cr(credits.remaining) + " left, " + credits.used + " used here"));
+    var from = at * SHOW + 1;
+    var left = add(el("div"), el("div", "", start > 1 ? "Page " + start + " of the search, " + rows.length + " people" : "People " + from + " to " + (from + page.length - 1) + " of " + Math.max(total, rows.length)));
+    if (credits !== null) add(left, el("div", "dim small", cr(credits) + " left"));
 
-    var nav = el("div", "pages"), b;
-    if (at > 0) { b = button("‹", "", function () { go(at - 1); }); b.setAttribute(ARIA, "Back a page, free"); add(nav, b); }
-    if (at < pages.length - 1) { b = button("›", "", function () { go(at + 1); }); b.setAttribute(ARIA, "Next page, free"); add(nav, b); }
-    else if (doing.page === "unsure") add(nav, el("span", "small", "The next page didn't arrive, and it may be charged. Ask Claude for your balance."));
-    else if (next && calls.page) add(nav, button(doing.page ? "Loading…" : "Next " + next.rows + " · " + cr(next.cost) + " ›", "next", function () { go(pages.length); }, doing.page || spare() < next.cost));
+    var nav = el("div", "pages"), b, rest = total - rows.length;
+    if (at > 0) { b = button("‹", "", function () { at--; note = ""; draw(); }); b.setAttribute(ARIA, "Back a page, free"); add(nav, b); }
+    if (rows.length > (at + 1) * SHOW) { b = button("›", "", function () { at++; note = ""; draw(); }); b.setAttribute(ARIA, "Next page, free"); add(nav, b); }
+    else if (next && calls.next) {
+      b = button(doing.page ? "Loading…" : "Next " + next.rows + " · " + cr(next.cost) + " ›", "next", more, doing.page || spare() < next.cost);
+      b.setAttribute(ARIA, doing.page ? "Loading the next people" : "Next " + next.rows + " people, " + cr(next.cost));
+      add(nav, b);
+    } else if (rest > 0 && !loading && start === 1) add(nav, el("span", "dim small", "Ask Claude for the other " + rest));
 
     var msg = note;
     if (!msg && !canGet) msg = "To get an email or phone number, ask Claude.";
-    var low = canGet && TYPES.filter(function (t) { return credits && prices[t[0]] > credits.remaining; }).map(function (t) { return t[2]; });
-    if (!msg && low && low.length) msg = "Not enough credits left for a " + low.join(" or ") + ".";
+    var low = prices && credits !== null ? TYPES.filter(function (t) { return prices[t[0]] > credits && page.some(function (r) { return !((r.id + ":" + t[0]) in got); }); }).map(function (t) { return t[2]; }) : [];
+    if (!msg && low.length) msg = "Not enough credits left for a " + low.join(" or ") + ".";
 
     var focus = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute(ARIA);
-    app.replaceChildren(top(p.total + (p.total === 1 ? " person" : " people") + " found", p.filters, p.test, p.view_url, "Open in PeakAI"), table);
+    app.replaceChildren(top(total + (total === 1 ? " person" : " people") + " found", line, url), table);
     if (msg) { var m = el("p", note ? "bad small" : "dim small", msg); m.style.marginTop = "12px"; if (note) m.setAttribute("role", "alert"); app.appendChild(m); }
+    if (canGet && !prices && !loading) app.appendChild(button("Load prices, free", "", function () { note = ""; load(); }));
     app.appendChild(add(el("div", "end"), left, nav));
     if (focus) app.querySelectorAll("button").forEach(function (x) { if (x.getAttribute(ARIA) === focus) x.focus(); });
     size();
   }
 
   // ---- start ----
-  window.addEventListener("error", function () { if (!pages.length) sayOnly("This table couldn't be drawn", "The people are in Claude's written answer."); });
+  window.addEventListener("error", function () { if (!rows.length) sayOnly("This table couldn't be drawn", "The people are in Claude's written answer."); });
   var slow = setTimeout(function () {
     var w = document.getElementById("wait");
     if (w) w.textContent = "Still searching. The people will also be in Claude's written answer.";
@@ -389,14 +403,14 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
   }, 10000).then(function (r) {
     host = r.hostCapabilities || {};
     // Some apps draw the page but don't let it call tools. Then no buttons, and the table says to ask Claude.
-    if (host.serverTools) calls = { page: "people_table_test", reveal: "people_table_test_reveal", state: "people_table_test_state" };
+    if (host.serverTools) calls = { next: "people_table_next", contact: "people_table_contact", state: "people_table_state" };
     connected = true;
     look(r.hostContext || {});
     post({ method: "ui/notifications/initialized", params: {} });
     size();
   }).catch(function () {
     clearTimeout(slow);
-    if (!pages.length) sayOnly("This app couldn't load the table", "The people are in Claude's written answer.");
+    if (!rows.length) sayOnly("This app couldn't load the table", "The people are in Claude's written answer.");
   });
 })();
 </script>

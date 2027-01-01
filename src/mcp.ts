@@ -1,26 +1,24 @@
-import { TOOLS, TOOLS_BY_NAME, type ToolDef } from "./tools";
+import { TOOLS, type ToolContext, type ToolDef } from "./tools";
 import { DIRECTORY_INSTRUCTIONS, DIRECTORY_TOOLS, DIRECTORY_TOOLS_BY_NAME } from "./directory";
-import {
-  TABLE_TEST_INSTRUCTIONS,
-  TABLE_TEST_TOOLS,
-  TABLE_TEST_TOOLS_BY_NAME,
-  TableError,
-  UI_RESOURCES,
-  type UiFields,
-} from "./people-table";
+import { PEOPLE_TABLE_TOOLS, PEOPLE_TABLE_URI, UI_RESOURCES, type UiFields } from "./people-table";
+import { TableError } from "./people-guard";
 import { COMMIT, VERSION } from "./version";
 
 /**
- * full: all 18 tools (custom connector). directory: the listed version.
- * table-test: invented people only, served by src/table-test.ts and by no live host.
+ * full: all 18 tools plus the people table (custom connector).
+ * directory: the listed version, without the table.
  */
-export type Profile = "full" | "directory" | "table-test";
+export type Profile = "full" | "directory";
 
 type AnyTool = ToolDef & Partial<UiFields>;
+// lead_search also draws the table. Only here: the directory version shares the tool, not the table.
+const FULL_TOOLS: AnyTool[] = [
+  ...TOOLS.map((t) => (t.name === "lead_search" ? { ...t, ui: { resourceUri: PEOPLE_TABLE_URI } } : t)),
+  ...PEOPLE_TABLE_TOOLS,
+];
 const PROFILES: Record<Profile, { tools: AnyTool[]; byName: Map<string, AnyTool>; instructions: () => string }> = {
-  full: { tools: TOOLS, byName: TOOLS_BY_NAME, instructions: () => SERVER_INSTRUCTIONS },
+  full: { tools: FULL_TOOLS, byName: new Map(FULL_TOOLS.map((t) => [t.name, t])), instructions: () => SERVER_INSTRUCTIONS },
   directory: { tools: DIRECTORY_TOOLS, byName: DIRECTORY_TOOLS_BY_NAME, instructions: () => DIRECTORY_INSTRUCTIONS },
-  "table-test": { tools: TABLE_TEST_TOOLS, byName: TABLE_TEST_TOOLS_BY_NAME, instructions: () => TABLE_TEST_INSTRUCTIONS },
 };
 
 // Server-level guidance surfaced to the connecting agent on `initialize`.
@@ -42,6 +40,9 @@ const SERVER_INSTRUCTIONS = [
   "- recent_searches holds the user's past searches; reuse one to continue earlier work.",
   "- lookalike_search finds people similar to one profile the user points to.",
   "- Show the user the filters used and the credits spent.",
+  "",
+  "PEOPLE TABLE:",
+  "- Some apps draw lead_search results as a table, with a button for each work email and phone number. The user presses those themselves. Don't reveal contacts for them unless they ask.",
   "",
   "TEAM (organisation admins only):",
   "- team_usage shows credits and lookups per teammate.",
@@ -68,12 +69,12 @@ function err(id: any, code: number, message: string) {
 
 export async function handleMcp(
   req: JsonRpcReq,
-  ctx: { jwt: string; apiBase: string },
+  ctx: ToolContext,
   profile: Profile = "full",
 ): Promise<unknown> {
   const { tools, byName: toolsByName, instructions } = PROFILES[profile];
-  // Screens (ui:// pages). The live hosts have none, so they answer as before.
-  const resources = profile === "table-test" ? UI_RESOURCES : [];
+  // Screens (ui:// pages). The directory version has none.
+  const resources = profile === "full" ? UI_RESOURCES : [];
   if (!req || typeof req !== "object" || Array.isArray(req) || typeof req.method !== "string") {
     return err((req as any)?.id ?? null, -32600, "Invalid request: send one JSON-RPC 2.0 object with a method.");
   }
@@ -140,7 +141,8 @@ export async function handleMcp(
         return ok(id, {
           // The full answer as text, for apps that can't draw a screen.
           content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
-          ...(tool.ui ? { structuredContent: data } : {}),
+          // Only for the table's own buttons. lead_search answers as it always did.
+          ...(tool.ui?.visibility ? { structuredContent: data } : {}),
         });
       } catch (e: any) {
         return ok(id, {
