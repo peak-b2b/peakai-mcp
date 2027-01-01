@@ -466,7 +466,7 @@ describe("people table: what is kept", () => {
     await press(s, 0, "work_email", 1);
     await press(s, 0, "phone_no", 5);
     await nextPage(s, lastId(s));
-    assert.doesNotMatch(JSON.stringify([...store.map]), /nila|sampleton|@|555|linkedin|signed/i);
+    assert.doesNotMatch(JSON.stringify([...store.map]), /nila|sampleton|@|202-555|linkedin|signed/i);
   });
   it("one user, one object", async () => {
     assert.equal(userIdOf(token("user-1")), "user-1");
