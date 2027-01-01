@@ -1,24 +1,27 @@
 import { TOOLS, type ToolContext, type ToolDef } from "./tools";
-import { DIRECTORY_INSTRUCTIONS, DIRECTORY_TOOLS, DIRECTORY_TOOLS_BY_NAME } from "./directory";
-import { PEOPLE_TABLE_TOOLS, PEOPLE_TABLE_URI, UI_RESOURCES, type UiFields } from "./people-table";
+import { DIRECTORY_INSTRUCTIONS, DIRECTORY_TOOLS } from "./directory";
+import { DIRECTORY_TABLE_TOOLS, PEOPLE_TABLE_TOOLS, PEOPLE_TABLE_URI, UI_RESOURCES, type UiFields } from "./people-table";
 import { TableError } from "./people-guard";
 import { COMMIT, VERSION } from "./version";
 
 /**
- * full: all 18 tools plus the people table (custom connector).
- * directory: the listed version, without the table.
+ * full: all 18 tools (custom connector). directory: the listed version, 14 tools.
+ * Both have the people table, with three more tools that only its buttons use.
  */
 export type Profile = "full" | "directory";
 
 type AnyTool = ToolDef & Partial<UiFields>;
-// lead_search also draws the table. Only here: the directory version shares the tool, not the table.
-const FULL_TOOLS: AnyTool[] = [
-  ...TOOLS.map((t) => (t.name === "lead_search" ? { ...t, ui: { resourceUri: PEOPLE_TABLE_URI } } : t)),
-  ...PEOPLE_TABLE_TOOLS,
-];
+/** lead_search also draws the table. */
+function withTable(tools: ToolDef[], buttons: AnyTool[], instructions: () => string) {
+  const all: AnyTool[] = [
+    ...tools.map((t) => (t.name === "lead_search" ? { ...t, ui: { resourceUri: PEOPLE_TABLE_URI } } : t)),
+    ...buttons,
+  ];
+  return { tools: all, byName: new Map(all.map((t) => [t.name, t])), instructions };
+}
 const PROFILES: Record<Profile, { tools: AnyTool[]; byName: Map<string, AnyTool>; instructions: () => string }> = {
-  full: { tools: FULL_TOOLS, byName: new Map(FULL_TOOLS.map((t) => [t.name, t])), instructions: () => SERVER_INSTRUCTIONS },
-  directory: { tools: DIRECTORY_TOOLS, byName: DIRECTORY_TOOLS_BY_NAME, instructions: () => DIRECTORY_INSTRUCTIONS },
+  full: withTable(TOOLS, PEOPLE_TABLE_TOOLS, () => SERVER_INSTRUCTIONS),
+  directory: withTable(DIRECTORY_TOOLS, DIRECTORY_TABLE_TOOLS, () => DIRECTORY_INSTRUCTIONS),
 };
 
 // Server-level guidance surfaced to the connecting agent on `initialize`.
@@ -73,8 +76,6 @@ export async function handleMcp(
   profile: Profile = "full",
 ): Promise<unknown> {
   const { tools, byName: toolsByName, instructions } = PROFILES[profile];
-  // Screens (ui:// pages). The directory version has none.
-  const resources = profile === "full" ? UI_RESOURCES : [];
   if (!req || typeof req !== "object" || Array.isArray(req) || typeof req.method !== "string") {
     return err((req as any)?.id ?? null, -32600, "Invalid request: send one JSON-RPC 2.0 object with a method.");
   }
@@ -84,7 +85,7 @@ export async function handleMcp(
     case "initialize":
       return ok(id, {
         protocolVersion: "2025-06-18",
-        capabilities: { tools: {}, ...(resources.length ? { resources: {} } : {}) },
+        capabilities: { tools: {}, resources: {} },
         serverInfo: { name: "peakai-mcp", version: `${VERSION}+${COMMIT}` },
         instructions: instructions(),
       });
@@ -121,14 +122,15 @@ export async function handleMcp(
       });
 
     case "resources/list":
-      if (!resources.length) return err(id, -32601, `Method not found: ${method}`);
-      return ok(id, { resources: resources.map(({ text: _text, ...r }) => r) });
+      return ok(id, { resources: UI_RESOURCES.map(({ text: _text, ...r }) => r) });
 
     case "resources/read": {
-      if (!resources.length) return err(id, -32601, `Method not found: ${method}`);
-      const r = resources.find((x) => x.uri === params?.uri);
+      // A chat app can keep an older tool list for hours, with the page's older
+      // address in it. That address gets today's page, never an empty box.
+      const old = /^ui:\/\/peakai\/people-table-\d+\.html$/.test(String(params?.uri));
+      const r = UI_RESOURCES.find((x) => x.uri === params?.uri) ?? (old ? UI_RESOURCES[0] : undefined);
       if (!r) return err(id, -32002, `Resource not found: ${params?.uri}`);
-      return ok(id, { contents: [{ uri: r.uri, mimeType: r.mimeType, text: r.text, _meta: r._meta }] });
+      return ok(id, { contents: [{ uri: params.uri, mimeType: r.mimeType, text: r.text, _meta: r._meta }] });
     }
 
     case "tools/call": {

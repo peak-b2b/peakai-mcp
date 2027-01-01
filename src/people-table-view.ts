@@ -15,6 +15,10 @@
  *  - Paging through people it already has costs nothing.
  *  - Text from the server is only ever added as text, never as HTML.
  *
+ *  - The logo is the website's own (peakai: public/brand/peakai-logo.svg and
+ *    peakai-logo-on-dark.svg, the same shapes, only the word's colour differs).
+ *    It is in the HTML itself, so it is there from the first moment, on every screen.
+ *
  * Inside the script below, write no backticks and no dollar-brace: the whole
  * page is one template string.
  */
@@ -33,8 +37,9 @@ export const PEOPLE_TABLE_HTML = `<!doctype html>
   --dim: var(--color-text-secondary, #4d4d49);
   --line: var(--color-border-tertiary, #dddcd6);
   --bad: var(--color-text-danger, #7f2c28);
-  --brand: #3f4fd8;
-  --brand-soft: #eceefc;
+  --brand: #7a2fcc;
+  --brand-soft: #f4ecfc;
+  --word: #111827;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
@@ -44,15 +49,19 @@ export const PEOPLE_TABLE_HTML = `<!doctype html>
   --dim: var(--color-text-secondary, #c2c0b6);
   --line: var(--color-border-tertiary, #4a4945);
   --bad: var(--color-text-danger, #ee8884);
-  --brand: #aab4ff;
-  --brand-soft: #353a5e;
+  --brand: #d3adf7;
+  --brand-soft: #46345c;
+  --word: #ffffff;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; }
 body { font: 14px/1.4 var(--font-sans, system-ui, sans-serif); color: var(--text); }
 #app { padding: 16px; min-height: 120px; }
-.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.brand { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; margin-bottom: 14px; }
+.logo { display: block; flex: none; height: 32px; width: 100px; }
+.word { fill: var(--word); }
+.top { margin-bottom: 8px; }
 h1 { font-size: 16px; line-height: 1.4; font-weight: 600; margin: 0; }
 p { margin: 2px 0 0; }
 .dim { color: var(--dim); }
@@ -99,18 +108,21 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
 </head>
 <body>
 <div id="app">
-  <div class="top"><div><h1>Finding people…</h1><p class="dim small" id="wait">PeakAI is searching.</p></div></div>
+  <div class="brand"><svg class="logo" viewBox="0 0 100.01 32" role="img" aria-label="PeakAI"><defs><linearGradient id="pk" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#B261F2"/><stop offset="1" stop-color="#7A2FCC"/></linearGradient></defs><path d="M7.5 0 L24.5 0 C28.64225 0 32 3.3577500000000002 32 7.5 L32 24.5 C32 28.64225 28.64225 32 24.5 32 L7.5 32 C3.3577500000000002 32 0 28.64225 0 24.5 L0 7.5 C0 3.3577500000000002 3.3577500000000002 0 7.5 0 Z" fill="url(#pk)"/><path d="M19.15 4.75 L8.35 18.25 L15.1 18.25 L12.85 27.25 L23.65 13.75 L16.9 13.75 Z" fill="#fff"/><path d="M42.91 22.52L45.25 22.52L45.25 18.11L47.75 18.11C50.76 18.11 52.38 16.30 52.38 13.79C52.38 11.31 50.79 9.48 47.79 9.48L42.91 9.48ZM45.25 16.18L45.25 11.44L47.43 11.44C49.21 11.44 49.99 12.40 49.99 13.79C49.99 15.19 49.21 16.18 47.45 16.18ZM58.24 22.72C60.42 22.72 61.94 21.68 62.41 20.09L60.32 19.67C60.02 20.50 59.26 20.94 58.27 20.94C56.81 20.94 55.82 20.01 55.76 18.27L62.56 18.27L62.56 17.55C62.56 14.12 60.48 12.61 58.09 12.61C55.29 12.61 53.49 14.68 53.49 17.69C53.49 20.75 55.29 22.72 58.24 22.72ZM55.76 16.72C55.87 15.41 56.71 14.40 58.10 14.40C59.46 14.40 60.22 15.32 60.35 16.72ZM66.80 22.72C68.32 22.72 69.25 22.01 69.68 21.17L69.76 21.17L69.76 22.52L71.94 22.52L71.94 15.98C71.94 13.38 69.79 12.61 67.95 12.61C65.99 12.61 64.38 13.45 63.80 15.17L65.91 15.60C66.15 14.95 66.82 14.36 67.96 14.36C69.07 14.36 69.67 14.92 69.67 15.88L69.67 15.92C69.67 16.59 68.95 16.62 67.25 16.80C65.36 17.01 63.52 17.57 63.52 19.77C63.52 21.70 64.93 22.72 66.80 22.72ZM67.38 21.03C66.42 21.03 65.73 20.59 65.73 19.75C65.73 18.85 66.50 18.48 67.52 18.34C68.11 18.26 69.38 18.10 69.68 17.86L69.68 19.01C69.68 20.09 68.78 21.03 67.38 21.03ZM73.91 22.52L76.18 22.52L76.18 19.23L77.02 18.33L80.04 22.52L82.77 22.52L78.76 16.96L82.54 12.74L79.88 12.74L76.35 16.68L76.18 16.68L76.18 9.48L73.91 9.48ZM82.89 22.52L85.45 22.52L86.52 19.29L91.39 19.29L92.50 22.52L95.06 22.52L90.41 9.48L87.44 9.48ZM87.14 17.41L87.69 15.75C88.05 14.58 88.44 13.12 88.90 11.30C89.39 13.10 89.80 14.55 90.18 15.75L90.75 17.41ZM98.69 9.48L96.36 9.48L96.36 22.52L98.69 22.52Z" class="word"/></svg><span id="open"></span></div>
+  <div id="view">
+  <div class="top"><h1>Finding people…</h1><p class="dim" id="wait">One moment.</p></div>
   <table aria-hidden="true"><tbody>
     <tr><td class="w1"><div class="who"><span class="face"></span><div><span class="bar"></span></div></div></td><td class="w2"><span class="bar"></span></td><td><span class="bar"></span></td><td><span class="bar"></span></td></tr>
     <tr><td class="w1"><div class="who"><span class="face"></span><div><span class="bar"></span></div></div></td><td class="w2"><span class="bar"></span></td><td><span class="bar"></span></td><td><span class="bar"></span></td></tr>
     <tr><td class="w1"><div class="who"><span class="face"></span><div><span class="bar"></span></div></div></td><td class="w2"><span class="bar"></span></td><td><span class="bar"></span></td><td><span class="bar"></span></td></tr>
   </tbody></table>
+  </div>
 </div>
 <div id="live" class="sr" role="status" aria-live="polite"></div>
 <script>
 (function () {
   "use strict";
-  var app = document.getElementById("app");
+  var app = document.getElementById("app"), view = document.getElementById("view");
   var live = document.getElementById("live");
   var TYPES = [["work_email", "Work email", "work email", "Email"], ["phone_no", "Phone", "phone number", "Phone"]];
   var ARIA = "aria-label";
@@ -194,14 +206,15 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
     return a;
   }
 
-  /** Title and one quiet line on the left, one link on the right. The same on every screen. */
+  /** Title and one quiet line, under the logo. The link sits beside the logo. The same on every screen. */
   function top(title, more, href) {
-    return add(el("div", "top"), add(el("div"), el("h1", "", title), more ? el("p", "dim", more) : null), link(href, "Open in PeakAI"));
+    document.getElementById("open").replaceChildren.apply(document.getElementById("open"), [link(href, "Open in PeakAI")].filter(Boolean));
+    return add(el("div", "top"), el("h1", "", title), more ? el("p", "dim", more) : null);
   }
 
   /** A sentence instead of a table. Used for every state that has no rows. */
   function sayOnly(title, more, href) {
-    app.replaceChildren(top(title, more, href));
+    view.replaceChildren(top(title, more, href));
     live.textContent = title + " " + (more || "");
     size();
   }
@@ -379,10 +392,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
     if (!msg && low.length) msg = "Not enough credits left for a " + low.join(" or ") + ".";
 
     var focus = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute(ARIA);
-    app.replaceChildren(top(total + (total === 1 ? " person" : " people") + " found", line, url), table);
-    if (msg) { var m = el("p", note ? "bad small" : "dim small", msg); m.style.marginTop = "12px"; if (note) m.setAttribute("role", "alert"); app.appendChild(m); }
-    if (canGet && !prices && !loading) app.appendChild(button("Load prices, free", "", function () { note = ""; load(); }));
-    app.appendChild(add(el("div", "end"), left, nav));
+    view.replaceChildren(top(total + (total === 1 ? " person" : " people") + " found", line, url), table);
+    if (msg) { var m = el("p", note ? "bad small" : "dim small", msg); m.style.marginTop = "12px"; if (note) m.setAttribute("role", "alert"); view.appendChild(m); }
+    if (canGet && !prices && !loading) view.appendChild(button("Load prices, free", "", function () { note = ""; load(); }));
+    view.appendChild(add(el("div", "end"), left, nav));
     if (focus) app.querySelectorAll("button").forEach(function (x) { if (x.getAttribute(ARIA) === focus) x.focus(); });
     size();
   }

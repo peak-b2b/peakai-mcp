@@ -24,3 +24,11 @@ team_usage and invite_teammate joined the directory version, so it has 14 tools.
 - get_balance leaves out the reverse lookup price, and find_phone says "mobile number" only.
 - The two example prompts that failed are replaced.
 - Legal basis is still empty in the listing: Bob's call.
+
+## Added 2 Jan: the people table (Bob)
+
+People search also draws a table in the chat, so the listing is now for a connector with a screen (an MCP App) and needs screenshots.
+
+- Three tools are only for the table's buttons and are marked so the AI doesn't see them. Their texts say what they do and cost, and name no other tool (note 1). The two that spend credits are not marked read-only (note 2).
+- Phone numbers: there is a phone button on every row, and a number is looked up only when the user presses it (note 4). This may still draw that note.
+- Open question: Claude's help page says purchases through screens in the chat aren't supported. The table spends credits the user already has and sells none, but a reviewer may ask.

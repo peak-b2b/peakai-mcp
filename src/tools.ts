@@ -55,7 +55,7 @@ export interface ToolDef {
 export interface ToolContext {
   jwt: string;
   apiBase: string;
-  /** Only where the people table is on: keeps a contact from being charged twice (people-guard.ts). */
+  /** Keeps a contact from being charged twice (people-guard.ts). */
   guard?: Guard;
 }
 
@@ -95,6 +95,26 @@ function withNotFound(type: string, result: Record<string, unknown>): Record<str
   return message ? { ...result, message } : result;
 }
 
+/**
+ * One contact by profile address. With the people table on, a contact the user
+ * already got for this person from a search comes back free (people-guard.ts).
+ */
+async function lookupContact(
+  ctx: ToolContext,
+  type: ExtractorType,
+  profile_url: string,
+): Promise<Record<string, unknown>> {
+  if (ctx.guard && type in BULK_TYPES) {
+    // Only a shortcut: when it can't answer, the look-up goes on as always.
+    const had = await ctx.guard.call("profile", { url: profile_url, type }).catch((e) => {
+      console.error("people guard: profile not checked", e);
+      return null;
+    });
+    if (had) return { linkedin_url: had.linkedin_url, from_cache: true, credits_charged: 0, [BULK_TYPES[type]!.field]: had.values };
+  }
+  return await callExtractor(ctx.apiBase, ctx.jwt, type, { profile_url });
+}
+
 function makeProfileTool(
   name: string,
   title: string,
@@ -118,10 +138,10 @@ function makeProfileTool(
       },
       required: ["profile_url"],
     },
-    async run(args, { jwt, apiBase }) {
+    async run(args, ctx) {
       const profile_url = String(args.profile_url ?? "").trim();
       if (!LINKEDIN_RE.test(profile_url)) throw new Error(MSG_PROFILE_URL);
-      return withNotFound(type, await callExtractor(apiBase, jwt, type, { profile_url }));
+      return withNotFound(type, await lookupContact(ctx, type, profile_url));
     },
   };
 }
@@ -325,7 +345,7 @@ export const TOOLS: ToolDef[] = [
       },
       required: ["type", "profile_urls"],
     },
-    async run(args, { jwt, apiBase }) {
+    async run(args, ctx) {
       const type = String(args.type ?? "");
       if (!(type in BULK_TYPES)) throw new Error("type must be one of: phone_no, email, work_email");
       const input = Array.isArray(args.profile_urls) ? args.profile_urls : [];
@@ -367,10 +387,7 @@ export const TOOLS: ToolDef[] = [
           continue;
         }
         try {
-          const r = (await callExtractor(apiBase, jwt, type as ExtractorType, { profile_url })) as Record<
-            string,
-            unknown
-          >;
+          const r = await lookupContact(ctx, type as ExtractorType, profile_url);
           const got = interpretResult(type, r);
           if (typeof got.credits_charged === "number") credits_charged_total += got.credits_charged;
           if (got.credits_remaining !== undefined) credits_remaining = got.credits_remaining;

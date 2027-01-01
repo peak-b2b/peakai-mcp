@@ -6,7 +6,7 @@ import { checkLeadId, checkSearchId, isUuid } from "./validate";
 
 /**
  * The people table: lead_search's answer, drawn as a table in the chat (an MCP
- * App). On mcp.linkedinenrich.com only. The directory version has none of it.
+ * App), on both hosts.
  *
  * How it works: lead_search points at a ui:// page through
  * `_meta.ui.resourceUri`. A chat app that can draw it reads the page with
@@ -16,7 +16,7 @@ import { checkLeadId, checkSearchId, isUuid } from "./validate";
  */
 
 /** Chat apps may keep the page by its address, so change the address when the page changes. */
-export const PEOPLE_TABLE_URI = "ui://peakai/people-table-3.html";
+export const PEOPLE_TABLE_URI = "ui://peakai/people-table-4.html";
 export const MCP_APP_MIME = "text/html;profile=mcp-app";
 
 export const UI_RESOURCES = [
@@ -132,3 +132,33 @@ export const PEOPLE_TABLE_TOOLS: Array<ToolDef & UiFields> = [
     },
   },
 ];
+
+/**
+ * The same three tools in the directory version, in its style: a description
+ * says what the tool does and what it costs, and never points to another tool.
+ * Those that spend credits or save people to the history are not marked read-only.
+ */
+const DIRECTORY_TEXT: Record<string, { description: string; readOnly: boolean }> = {
+  people_table_state: {
+    description:
+      "Loads the people table when it opens: the people on it, the contacts already paid for, the prices and the balance. Used by the table itself. Free, uses no credits.",
+    readOnly: true,
+  },
+  people_table_contact: {
+    description:
+      "The button for one person's work email or mobile number on the people table, used when the user presses it. " +
+      "Uses credits: charged at the price on the button when found; nothing found costs 0, and the same contact is not charged twice.",
+    readOnly: false,
+  },
+  people_table_next: {
+    description:
+      "The Next button on the people table, used when the user presses it. Adds more people from the same search and saves them to the user's history. " +
+      "Uses credits: 0.5 credits per person added, rounded up, at most the price on the button.",
+    readOnly: false,
+  },
+};
+
+export const DIRECTORY_TABLE_TOOLS: Array<ToolDef & UiFields> = PEOPLE_TABLE_TOOLS.map((t) => {
+  const { description, readOnly } = DIRECTORY_TEXT[t.name]!;
+  return { ...t, description, readOnlyHint: readOnly };
+});
