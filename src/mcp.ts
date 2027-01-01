@@ -11,10 +11,11 @@ import { COMMIT, VERSION } from "./version";
 export type Profile = "full" | "directory";
 
 type AnyTool = ToolDef & Partial<UiFields>;
-/** lead_search also draws the table. */
+/** These also draw the table. Their answers stay the same text as before. */
+const DRAWN = new Set(["lead_search", "bulk_lookup", "export_leads"]);
 function withTable(tools: ToolDef[], buttons: AnyTool[], instructions: () => string) {
   const all: AnyTool[] = [
-    ...tools.map((t) => (t.name === "lead_search" ? { ...t, ui: { resourceUri: PEOPLE_TABLE_URI } } : t)),
+    ...tools.map((t) => (DRAWN.has(t.name) ? { ...t, ui: { resourceUri: PEOPLE_TABLE_URI } } : t)),
     ...buttons,
   ];
   return { tools: all, byName: new Map(all.map((t) => [t.name, t])), instructions };
@@ -45,7 +46,8 @@ const SERVER_INSTRUCTIONS = [
   "- Show the user the filters used and the credits spent.",
   "",
   "PEOPLE TABLE:",
-  "- Some apps draw lead_search results as a table, with a button for each work email and phone number. The user presses those themselves. Don't reveal contacts for them unless they ask.",
+  "- Some apps draw lead_search results as a table, with a button for each work email and phone number, and ticks to get several at once. The user presses those themselves. Don't reveal contacts for them unless they ask.",
+  "- Those apps also draw bulk_lookup and export_leads results in that table, so there is no need to write the whole list out again.",
   "",
   "TEAM (organisation admins only):",
   "- team_usage shows credits and lookups per teammate.",

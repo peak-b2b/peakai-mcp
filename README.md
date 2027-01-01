@@ -232,11 +232,11 @@ Tool calls return a structured error (MCP `isError`) with a message, e.g.:
 
 ## People table
 
-Apps that can draw it show `lead_search` results as a table: a button with its price for each work email and phone number, and a Next button. Apps that can't draw it get the same text as before. Both hosts have it.
+Apps that can draw it show `lead_search` results as a table: a button with its price for each work email and phone number, and a Next button. Tick people to get several contacts in one press. `export_leads` and `bulk_lookup` results show in the same table. Apps that can't draw it get the same text as before. Both hosts have it.
 
 - `src/people-table.ts` has the three tools only the table's buttons use, `src/people-table-view.ts` is the page itself.
 - `src/people-guard.ts` makes sure a contact or a page is paid for once, however often or fast a button is pressed. It is one Durable Object per user and keeps ids, filters and look-up states for 90 days, never a name, email, phone number or sign-in.
-- To switch the table off, remove the `ui` field that `withTable` adds to `lead_search` in `src/mcp.ts`. Leave the `PeopleGuard` class in place, or the deploy is refused.
+- To switch the table off, empty the `DRAWN` list in `src/mcp.ts`, so no tool gets the `ui` field. Leave the `PeopleGuard` class in place, or the deploy is refused.
 
 ## Version check
 

@@ -78,6 +78,8 @@ interface SearchRec {
   size: number;
   total: number;
   filters: LeadSearchFilters;
+  /** The search's page in PeakAI. */
+  url?: string;
   /** Set while a next page is being paid for. */
   paging?: number;
 }
@@ -112,6 +114,7 @@ export interface RememberArgs {
   size: number;
   total: number;
   filters: LeadSearchFilters;
+  view_url?: string;
   leads: Array<{ id: string; linkedin_url?: string | null }>;
 }
 
@@ -173,6 +176,7 @@ export class PeopleGuardCore {
       size: Math.min(Math.max(1, a.size), PAGE_ROWS),
       total: a.total,
       filters: a.filters,
+      ...((a.view_url ?? old?.url) ? { url: a.view_url ?? old?.url } : {}),
     };
     const entries: Record<string, unknown> = { [`s:${a.search_id}`]: rec };
     for (const l of fresh) {
@@ -186,22 +190,24 @@ export class PeopleGuardCore {
   /**
    * Everything the table needs to draw itself: people, contacts already paid
    * for, prices, balance. `lead_ids` are the people in the search answer; the
-   * ones loaded after them come back too.
+   * ones loaded after them come back too. With `only`, just those people do
+   * (an export is a chosen set, not a page of the search).
    */
-  async state(a: { search_id: string; lead_ids: string[] }, c: Caller): Promise<Record<string, unknown>> {
+  async state(a: { search_id: string; lead_ids: string[]; only?: boolean }, c: Caller): Promise<Record<string, unknown>> {
     const [saved, money, rec] = await Promise.all([
       this.read(c, a.search_id),
       free(this.money(c)),
       this.store.get<SearchRec>(`s:${a.search_id}`),
     ]);
-    const from = rec ? rec.ids.indexOf(a.lead_ids[0]!) : -1;
+    const from = rec && !a.only ? rec.ids.indexOf(a.lead_ids[0]!) : -1;
     const ids = from < 0 ? a.lead_ids : rec!.ids.slice(from);
     return {
       search_id: a.search_id,
       ...money,
       filters: rec ? describeFilters(rec.filters) : "",
-      total: rec?.total ?? null,
-      next: nextOf(rec),
+      view_url: rec?.url ?? null,
+      total: a.only ? ids.length : (rec?.total ?? null),
+      next: a.only ? null : nextOf(rec),
       ...(await this.view(pick(saved, ids))),
     };
   }
@@ -275,6 +281,43 @@ export class PeopleGuardCore {
         ...(money ?? {}),
       };
     });
+  }
+
+  /**
+   * One press for the people the user ticked. Each contact goes through
+   * `contact` on its own, so each is charged once, whatever happens to the
+   * others: one may be out of credits, lost, or already being looked up by a
+   * single press.
+   */
+  async contacts(
+    a: { search_id: string; lead_ids: string[]; type: ContactType; price_shown: number },
+    c: Caller,
+  ): Promise<Record<string, unknown>> {
+    const ids = [...new Set(a.lead_ids)];
+    const results = await Promise.all(
+      ids.map(async (lead_id) => {
+        try {
+          const r = await this.contact({ search_id: a.search_id, lead_id, type: a.type, price_shown: a.price_shown }, c);
+          return { lead_id, type: a.type, value: r.value as string | null };
+        } catch (e) {
+          if (e instanceof TableError) return { lead_id, type: a.type, ...(e.structured as { error: { code: string; message: string } }) };
+          console.error("people guard: one of several failed", e);
+          return { lead_id, type: a.type, error: { code: "unsure", message: "No clear answer came for this look-up. It is never charged twice." } };
+        }
+      }),
+    );
+    const found = results.filter((r) => "value" in r && r.value).length;
+    const missed = results.filter((r) => "value" in r && !r.value).length;
+    const failed = results.length - found - missed;
+    return {
+      message:
+        `${found} of ${results.length} found (${WORDS[a.type]}). Not found costs nothing.` +
+        (failed ? ` ${failed} ${failed === 1 ? "has" : "have"} no answer yet, see results.` : ""),
+      type: a.type,
+      results,
+      // Read once more at the end: the look-ups above ran side by side.
+      ...((await this.money(c).catch(() => null)) ?? {}),
+    };
   }
 
   /**
@@ -563,7 +606,7 @@ export function describeFilters(f: LeadSearchFilters): string {
 
 // ---- the Durable Object, and how the rest of the server talks to it ----
 
-export type GuardOp = "remember" | "state" | "contact" | "profile" | "enrich" | "next";
+export type GuardOp = "remember" | "state" | "contact" | "contacts" | "profile" | "enrich" | "next";
 
 /** One user's guard, as tools use it. */
 export interface Guard {

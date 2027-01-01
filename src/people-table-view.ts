@@ -1,5 +1,6 @@
 /**
- * The page the chat app draws for people search (see src/people-table.ts).
+ * The page the chat app draws for people search, for an export, and for a bulk
+ * look-up of a pasted list (see src/people-table.ts). One table for all three.
  * One self-contained file: no outside scripts, fonts or pictures, and no build
  * step. It talks to the chat app with the MCP Apps messages (spec 2026-01-26):
  * JSON-RPC over postMessage.
@@ -9,6 +10,8 @@
  *    it, and every failure ends in a sentence.
  *  - Every button that spends credits has its cost on it, and closes while its look-up runs.
  *  - Every row has the same height and every button sits in its own column.
+ *  - Ticked people are looked up 5 at a time, so one lost answer never hides more
+ *    than 5 and "Stop" works. A total on a button leaves out what is already paid for.
  *  - It never retries a paid call by itself. When an answer doesn't arrive it
  *    says so and offers a free check. The server charges once either way.
  *  - No price, no button: prices come from the server, free, when it opens.
@@ -69,18 +72,27 @@ p { margin: 2px 0 0; }
 .cut { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 th { height: 32px; padding: 0 12px 0 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--dim); border-bottom: 1px solid var(--line); }
-td { height: 56px; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+td { height: 56px; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+td > div.small { line-height: 15px; }
 th:last-child, td:last-child { padding-right: 0; }
-.w1 { width: 33%; } .w2 { width: 24%; }
+.w1 { width: 36%; } .w2 { width: 22%; }
 .who { display: flex; align-items: center; gap: 10px; }
 .who > div { min-width: 0; flex: 1 1 0; }
 .face { flex: 0 0 32px; width: 32px; height: 32px; line-height: 32px; border-radius: 50%; text-align: center; font-size: 12px; font-weight: 600; background: var(--soft); color: var(--dim); }
 .name { font-weight: 600; }
+.tick { flex: none; display: flex; align-items: center; gap: 10px; cursor: pointer; white-space: nowrap; }
+.tick > * { flex: none; }
+.tick input { width: 18px; height: 18px; margin: 0; accent-color: var(--brand); cursor: inherit; }
+.many { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 32px; margin: 12px 0 8px; }
+.many + p { margin: 0 0 8px; }
+.many .acts { white-space: nowrap; }
+.many .acts button + button { margin-left: 8px; }
 .on { display: none; }
 button { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; height: 32px; padding: 0 10px; cursor: pointer; white-space: nowrap; }
 button.get { width: 124px; padding: 0; color: var(--brand); }
 button.get:hover:enabled { background: var(--brand-soft); border-color: transparent; }
-button.next { color: var(--brand); }
+button.next, button.all { color: var(--brand); }
+button.all:hover:enabled { background: var(--brand-soft); border-color: transparent; }
 button:disabled { cursor: default; opacity: .5; }
 a { color: var(--dim); font-size: 13px; text-decoration: none; white-space: nowrap; }
 a:hover { text-decoration: underline; }
@@ -101,6 +113,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
   td { display: block; height: auto; border: 0; padding: 0; flex: 1 1 0; min-width: 0; }
   td.w1 { flex: 0 0 100%; width: 100%; }
   button, button.get { height: 44px; }
+  .tick { min-width: 28px; min-height: 44px; }
+  .many { flex-wrap: wrap; min-height: 44px; margin: 4px 0 0; }
+  .many .acts { flex: 1 1 100%; }
+  .many + p { margin: 8px 0 0; }
+  .many .acts button { display: block; width: 100%; }
+  .many .acts button + button { margin: 8px 0 0; }
   button.get { width: 100%; }
   .end { align-items: center; }
 }
@@ -157,8 +175,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
       else post({ id: m.id, error: { code: -32601, message: "Method not found" } });
       return;
     }
-    if (m.method === "ui/notifications/tool-result") onResult(m.params || {});
-    else if (m.method === "ui/notifications/tool-cancelled") { if (!rows.length) sayOnly("The search was stopped", "No table to show."); }
+    if (m.method === "ui/notifications/tool-input") onInput((m.params && m.params.arguments) || {});
+    else if (m.method === "ui/notifications/tool-result") onResult(m.params || {});
+    else if (m.method === "ui/notifications/tool-cancelled") { if (!rows.length) sayOnly("This was stopped", "No table to show."); }
     else if (m.method === "ui/notifications/host-context-changed") look(m.params || {});
   });
 
@@ -183,6 +202,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
   var SHOW = 10;
   var rows = [], first = [], at = 0, start = 1, total = 0, search = "", line = "", url = "", next = null, credits = null, prices = null;
   var got = {}, doing = {}, running = 0, mixed = false, note = "", calls = {}, loading = false;
+  // kind: "search", "export" or "list". asked: what the tool was asked for. ticked: people chosen for one press.
+  // many: the run for ticked people. cols: the contact columns. bad: list rows with no answer, and why.
+  var kind = "search", asked = {}, ticked = {}, many = null, cols = TYPES, bad = {}, foot = "", exported = 0;
+  var AT_ONCE = 5;
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -219,14 +242,27 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
     size();
   }
 
-  /** The search answer, the same text every app gets. */
+  function plural(n, one, more) { return n + " " + (n === 1 ? one : more || one + "s"); }
+
+  /** What the tool was asked for. It comes before the answer, so the wait can say what is being done. */
+  function onInput(args) {
+    asked = args;
+    if (rows.length || !document.getElementById("wait")) return;
+    var n = (args.profile_urls || args.lead_ids || []).length, h = view.querySelector("h1");
+    if (args.profile_urls) h.textContent = "Looking up " + plural(n, "person", "people") + "…";
+    else if (args.lead_ids) h.textContent = "Getting " + plural(n, "person", "people") + "…";
+  }
+
+  /** The tool's answer, the same text every app gets. */
   function onResult(res) {
     var text = (res.content && res.content[0] && res.content[0].text) || "", d = null;
     if (res.isError) {
       text = text.replace(/^Error: /, "");
-      return sayOnly(/not enough credits/i.test(text) ? "Not enough credits" : "The search didn't work", text.replace(/^Not enough credits\\. ?/, "") || "Ask Claude to try again.");
+      return sayOnly(/not enough credits/i.test(text) ? "Not enough credits" : asked.profile_urls || asked.lead_ids ? "This didn't work" : "The search didn't work", text.replace(/^Not enough credits\\. ?/, "") || "Ask Claude to try again.");
     }
     try { d = JSON.parse(text); } catch (e) { d = null; }
+    if (d && Array.isArray(d.results) && LIST[d.type]) return onList(d);
+    if (d && d.found && typeof d.exported === "number") return onExport(d);
     if (!d || !Array.isArray(d.leads) || !d.search_id) return sayOnly("This table couldn't be drawn", "The people are in Claude's written answer.");
     if (!d.leads.length) return sayOnly(d.total ? "No one on this page" : "No one found", "No credits were used." + (d.total ? "" : " Ask Claude for a wider search."));
     rows = d.leads; at = 0; start = d.page || 1; total = d.total || rows.length; search = d.search_id; url = d.view_url;
@@ -234,17 +270,58 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
     load();
   }
 
+  /** A pasted list: who was found, in the order it was given. Nothing here costs more, so there are no paid buttons. */
+  var LIST = { work_email: "Work email", phone_no: "Phone", email: "Personal email" };
+  function onList(d) {
+    if (!d.results.length) return sayOnly("No one was looked up", /credit/.test(d.aborted || "") ? "Not enough credits. No credits were used." : "No credits were used.");
+    var t = [d.type, LIST[d.type]], what = { work_email: "work email", phone_no: "phone number", email: "personal email" }[d.type];
+    kind = "list"; cols = [t]; at = 0;
+    rows = d.results.map(function (r, i) {
+      var id = "p" + i;
+      if (r.status === "found") got[id + ":" + t[0]] = Array.isArray(r.value) ? r.value.join(", ") : String(r.value);
+      else if (r.status === "not_found") got[id + ":" + t[0]] = null;
+      else bad[id] = r.message || "No answer";
+      return { id: id, name: handle(r.profile_url) };
+    });
+    total = rows.length;
+    line = d.found + " of " + plural(total, "person", "people") + " found" + (d.not_found ? ". Not found is free" : "") + ".";
+    foot = "Charged " + cr(d.credits_charged_total || 0);
+    if (typeof d.credits_remaining === "number") credits = d.credits_remaining;
+    var left = d.requested - d.duplicates_removed - d.processed;
+    if (d.aborted === "out_of_credits") note = "Your credits ran out" + (left > 0 ? ", so " + plural(left, "person was", "people were") + " not looked up." : ".");
+    else if (d.aborted) note = Object.keys(bad).map(function (k) { return bad[k]; })[0] || "";
+    live.textContent = d.found + " " + what + (d.found === 1 ? "" : "s") + " found";
+    draw();
+  }
+
+  /** The name part of a profile address. It is not turned into a person's name, because that would be a guess. */
+  function handle(u) {
+    var m = /\\/in\\/([^/?#]+)/.exec(u || ""), s = m ? m[1] : String(u || "");
+    try { return decodeURIComponent(s); } catch (e) { return s; }
+  }
+
+  /** An export: the answer holds only counts, so the people are read from the search, free. */
+  function onExport(d) {
+    var ids = (asked.lead_ids || []).filter(function (x, i, a) { return typeof x === "string" && a.indexOf(x) === i; });
+    var people = plural(d.exported, "person", "people") + " exported";
+    var counts = TYPES.concat([["email", "", "personal email"]]).filter(function (t) { return d.found[t[0]]; }).map(function (t) { return plural(d.found[t[0]], t[2]); }).join(", ");
+    var plain = (counts ? "With " + counts + "." : "No contacts on them yet.") + " The full list is in your PeakAI history.";
+    if (!ids.length || !asked.search_id || !calls.state) return sayOnly(people, plain);
+    kind = "export"; exported = d.exported; first = ids; search = asked.search_id; rows = [];
+    load().then(function () { if (!rows.length) sayOnly(people, plain); });
+  }
+
   /** Prices, balance, and what was already paid for. Free. Also how a table that is opened again gets everything back. */
   function load() {
     if (!calls.state) { draw(); return Promise.resolve(null); }
     loading = true; draw();
-    return call(calls.state, { search_id: search, lead_ids: first }, FREE_WAIT).then(function (res) {
+    return call(calls.state, { search_id: search, lead_ids: first, only: kind === "export" }, FREE_WAIT).then(function (res) {
       var d = res.structuredContent;
       if (res.isError || !d || !d.people) { note = (d && d.error && d.error.message) || ""; return null; }
       if (d.people.length >= rows.length) rows = d.people;
       Object.keys(d.contacts).forEach(function (k) { got[k] = d.contacts[k]; delete doing[k]; });
       d.running.forEach(function (k) { if (!doing[k]) doing[k] = "unsure"; });
-      credits = d.credits; prices = d.prices; next = d.next; line = d.filters || line; total = d.total || total;
+      credits = d.credits; prices = d.prices; next = d.next; line = d.filters || line; total = d.total || total; url = d.view_url || url;
       return d;
     }).catch(function () { return null; }).then(function (d) { loading = false; draw(); return d; });
   }
@@ -275,10 +352,117 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
     });
   }
 
-  /** What is left once the look-ups still running are paid. */
+  // ---- ticked people, one press ----
+
+  /** The ticked people whose contact of this type is not there yet and not being looked up. */
+  function open(t) {
+    return rows.filter(function (r) { var k = r.id + ":" + t[0]; return ticked[r.id] && !(k in got) && !doing[k]; });
+  }
+
+  function getMany(t) {
+    var list = open(t);
+    if (many || !list.length) return;
+    list.forEach(function (r) { doing[r.id + ":" + t[0]] = "wait"; });
+    many = { t: t, all: list.length, done: 0, found: 0, left: list, stop: "" };
+    note = "";
+    step();
+  }
+
+  /** The next 5. Each person is charged once at the server, so a lost answer or a second table can't pay twice. */
+  function step() {
+    var t = many.t, part = many.stop ? [] : many.left.splice(0, AT_ONCE);
+    if (!part.length) return endMany();
+    part.forEach(function (r) { doing[r.id + ":" + t[0]] = "run"; });
+    running++;
+    if (running > 1) mixed = true;
+    draw();
+    call(calls.contact, { search_id: search, lead_ids: part.map(function (r) { return r.id; }), type: t[0], price_shown: prices[t[0]] }, PAID_WAIT).then(function (res) {
+      var d = res.structuredContent || {}, by = {}, no = 0, why = "";
+      if (!Array.isArray(d.results)) { if (d.error && d.error.code !== "unsure") { part.forEach(function (r) { delete doing[r.id + ":" + t[0]]; }); many.stop = d.error.message; return; } throw new Error("no answer"); }
+      d.results.forEach(function (x) { by[x.lead_id] = x; });
+      if (typeof d.credits === "number") credits = d.credits;
+      if (d.prices) prices = d.prices;
+      part.forEach(function (r) {
+        var key = r.id + ":" + t[0], x = by[r.id] || { error: { code: "unsure" } };
+        delete doing[key];
+        if ("value" in x) { got[key] = x.value; if (x.value) many.found++; many.done++; return; }
+        no++;
+        if (x.error.code === "unsure" || x.error.code === "running") doing[key] = "unsure";
+        else why = x.error.message;
+        if (x.error.code === "out_of_credits" || x.error.code === "price_changed") many.stop = x.error.message;
+      });
+      if (why) many.why = why;
+      if (no === part.length && !many.stop) many.stop = why || "No clear answer came, so I stopped there.";
+      tellClaude();
+    }).catch(function () {
+      part.forEach(function (r) { doing[r.id + ":" + t[0]] = "unsure"; });
+      many.stop = "An answer got lost, so I stopped there. Nothing is charged twice.";
+      many.lost = true;
+    }).then(function () {
+      running--;
+      step();
+    });
+  }
+
+  function endMany() {
+    var m = many, n = m.left.length;
+    m.left.forEach(function (r) { delete doing[r.id + ":" + m.t[0]]; });
+    many = null;
+    // Those not reached stay ticked. The others are done with.
+    var keep = {};
+    m.left.forEach(function (r) { keep[r.id] = true; });
+    ticked = keep;
+    note = m.stop && m.stop !== "user" ? m.stop + (n ? " " + plural(n, "person was", "people were") + " not looked up." : "") : m.why || "";
+    live.textContent = plural(m.found, m.t[2]) + " found for " + plural(m.done, "person", "people") + ". " + note;
+    draw();
+    if (running) return;
+    // A lost answer: look, free, what did arrive. Also reads the true balance when presses ran side by side.
+    if (m.lost || mixed) {
+      var was = note;
+      mixed = false;
+      load().then(function (d) {
+        if (d && m.lost) Object.keys(doing).forEach(function (k) { if (doing[k] === "unsure" && d.running.indexOf(k) < 0) delete doing[k]; });
+        if (m.lost) tellClaude();
+        note = was; draw();
+      });
+    }
+  }
+
+  function tickBox(label, on, off, fn) {
+    var b = el("input"); b.type = "checkbox"; b.checked = on; b.disabled = off; b.setAttribute(ARIA, label);
+    b.onchange = function () { note = ""; fn(b.checked); draw(); };
+    return b;
+  }
+
+  /** The line above the table: tick everyone shown, and a button per contact type with the most it can cost. */
+  function manyLine(page) {
+    var line = el("div", "many"), n = Object.keys(ticked).length;
+    if (many) {
+      var b = button(many.stop ? "Stopping…" : "Stop", "", function () { many.stop = "user"; draw(); }, Boolean(many.stop) || !many.left.length);
+      b.setAttribute(ARIA, "Stop after the ones being looked up now");
+      return [add(line, el("span", "", "Getting " + many.t[2] + "s, " + (many.all - many.left.length) + " of " + many.all + "…"), add(el("div", "acts"), b))];
+    }
+    var can = page.filter(canTick), all = can.length > 0 && can.every(function (r) { return ticked[r.id]; });
+    var box = tickBox("Tick everyone shown", all, !can.length, function (on) { can.forEach(function (r) { if (on) ticked[r.id] = true; else delete ticked[r.id]; }); });
+    add(line, add(el("label", "tick"), box, el("span", n ? "" : "dim", n ? n + " ticked" : "Tick all " + page.length)));
+    var acts = el("div", "acts"), short = [];
+    if (n && prices) TYPES.forEach(function (t) {
+      var k = open(t).length, cost = k * prices[t[0]];
+      if (!k || typeof prices[t[0]] !== "number") return;
+      var no = spare() < cost, b = button("Get " + plural(k, t[0] === "phone_no" ? "phone" : "email") + " · up to " + cr(cost), "all", function () { getMany(t); }, no);
+      b.setAttribute(ARIA, "Get " + plural(k, t[2]) + ", up to " + cr(cost));
+      add(acts, b);
+      if (no) short.push(plural(k, t[2]) + " can cost up to " + cr(cost));
+    });
+    if (acts.childNodes.length) add(line, acts);
+    return [line, short.length ? el("p", "dim small", short.join(", and ") + ". You have " + spare() + ". Untick some to go on.") : null];
+  }
+  function canTick(r) { return TYPES.some(function (t) { return !((r.id + ":" + t[0]) in got); }); }
+
+  /** What is left once the look-ups still running, or waiting their turn, are paid. */
   function spare() {
     if (credits === null) return Infinity;
-    return Object.keys(doing).reduce(function (n, k) { return doing[k] === "run" ? n - ((prices && prices[k.split(":")[1]]) || 0) : n; }, credits);
+    return Object.keys(doing).reduce(function (n, k) { return doing[k] === "run" || doing[k] === "wait" ? n - ((prices && prices[k.split(":")[1]]) || 0) : n; }, credits);
   }
 
   /** No answer came, so it may or may not be paid. Look, free, before the button opens again. */
@@ -331,6 +515,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
 
   /** One contact of one person: a button, the value, or a short word on why not. */
   function cell(row, t) {
+    if (bad[row.id]) { var no = el("span", "dim small", "No answer"); no.title = bad[row.id]; return add(el("td"), no); }
     var td = el("td"), key = row.id + ":" + t[0], price = prices ? prices[t[0]] : undefined, d = doing[key];
     if (key in got) return add(td, got[key] ? el("span", "got", got[key]) : el("span", "dim small", "Not found, free"));
     var b;
@@ -338,11 +523,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
       add(td, el("div", "small", "May be charged"));
       b = button("Check, free", "get", function () { check(key); });
       b.setAttribute(ARIA, "No answer came for the " + t[2] + " of " + row.name + ", and it may have been charged. Check, free");
-    } else if (d) b = button(d === "check" ? "Checking…" : "Looking…", "get", null, true);
+    } else if (d) b = button(d === "check" ? "Checking…" : d === "wait" ? "Waiting…" : "Looking…", "get", null, true);
     else if (typeof price !== "number") {
       if (!loading) return add(td, el("span", "dim small", "Price not loaded"));
       b = button(t[3] + " · …", "get", null, true);
     } else {
+      // The export looked for it and it isn't there.
+      if (kind === "export" && (asked.types || []).indexOf(t[0]) >= 0) add(td, el("div", "dim small", "Not found yet"));
       b = button(t[3] + " · " + cr(price), "get", function () { reveal(row, t); }, spare() < price);
       b.setAttribute(ARIA, "Get " + t[2] + " for " + row.name + ", " + cr(price) + " if found");
     }
@@ -354,9 +541,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
 
   function draw() {
     if (!rows.length) return;
-    var canGet = Boolean(calls.contact), page = rows.slice(at * SHOW, (at + 1) * SHOW);
+    var list = kind === "list", canGet = Boolean(calls.contact) && !list, page = rows.slice(at * SHOW, (at + 1) * SHOW);
     var table = el("table"), hr = el("tr"), body = el("tbody");
-    [["Person", "w1"], ["Company", "w2"]].concat(canGet ? TYPES.map(function (t) { return [t[1], ""]; }) : []).forEach(function (h) {
+    [["Person", "w1"]].concat(list ? [] : [["Company", "w2"]], canGet || list ? cols.map(function (t) { return [t[1], ""]; }) : []).forEach(function (h) {
       var th = el("th", h[1], h[0]); th.scope = "col"; add(hr, th);
     });
     page.forEach(function (row) {
@@ -365,17 +552,19 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
       var job = cutText("dim small", row.title || "");
       // On a phone the company column is hidden and its name joins this line.
       if (row.company) { var co = el("span", "on", (row.title ? ", " : "") + row.company); job.appendChild(co); job.title += (row.title ? ", " : "") + row.company; }
-      var tr = add(el("tr"),
-        add(el("td", "w1"), add(el("div", "who"), face, add(el("div"), cutText("name", row.name || "Name not shown"), job))),
-        add(el("td", "w2 off"), cutText("", row.company || ""), cutText("dim small", row.location || "")));
-      if (canGet) TYPES.forEach(function (t) { add(tr, cell(row, t)); });
+      var who = el("div", "who");
+      if (canGet && prices) add(who, add(el("label", "tick"), tickBox("Tick " + row.name, Boolean(ticked[row.id]), Boolean(many) || !canTick(row), function (on) { if (on) ticked[row.id] = true; else delete ticked[row.id]; })));
+      add(who, face, add(el("div"), cutText("name", row.name || "Name not shown"), list ? null : job));
+      var tr = add(el("tr"), add(el("td", "w1"), who), list ? null : add(el("td", "w2 off"), cutText("", row.company || ""), cutText("dim small", row.location || "")));
+      if (canGet || list) cols.forEach(function (t) { add(tr, cell(row, t)); });
       add(body, tr);
     });
     add(table, add(el("thead"), hr), body);
 
     var from = at * SHOW + 1;
     var left = add(el("div"), el("div", "", start > 1 ? "Page " + start + " of the search, " + rows.length + " people" : "People " + from + " to " + (from + page.length - 1) + " of " + Math.max(total, rows.length)));
-    if (credits !== null) add(left, el("div", "dim small", cr(credits) + " left"));
+    var money = [foot, credits !== null ? cr(credits) + " left" : ""].filter(Boolean).join(" · ");
+    if (money) add(left, el("div", "dim small", money));
 
     var nav = el("div", "pages"), b, rest = total - rows.length;
     if (at > 0) { b = button("‹", "", function () { at--; note = ""; draw(); }); b.setAttribute(ARIA, "Back a page, free"); add(nav, b); }
@@ -384,19 +573,25 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
       b = button(doing.page ? "Loading…" : "Next " + next.rows + " · " + cr(next.cost) + " ›", "next", more, doing.page || spare() < next.cost);
       b.setAttribute(ARIA, doing.page ? "Loading the next people" : "Next " + next.rows + " people, " + cr(next.cost));
       add(nav, b);
-    } else if (rest > 0 && !loading && start === 1) add(nav, el("span", "dim small", "Ask Claude for the other " + rest));
+    } else if (rest > 0 && !loading && start === 1 && kind === "search") add(nav, el("span", "dim small", "Ask Claude for the other " + rest));
 
     var msg = note;
-    if (!msg && !canGet) msg = "To get an email or phone number, ask Claude.";
+    if (!msg && !canGet && !list) msg = "To get an email or phone number, ask Claude.";
     var low = prices && credits !== null ? TYPES.filter(function (t) { return prices[t[0]] > credits && page.some(function (r) { return !((r.id + ":" + t[0]) in got); }); }).map(function (t) { return t[2]; }) : [];
-    if (!msg && low.length) msg = "Not enough credits left for a " + low.join(" or ") + ".";
+    var wants = Object.keys(ticked).length;
+    if (!msg && !wants && low.length) msg = "Not enough credits left for a " + low.join(" or ") + ".";
 
     var focus = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute(ARIA);
-    view.replaceChildren(top(total + (total === 1 ? " person" : " people") + " found", line, url), table);
+    if (!msg && kind === "export" && (asked.types || []).indexOf("email") >= 0) msg = "Personal emails are on the full list in PeakAI.";
+    if (!msg && kind === "export" && exported > rows.length) msg = "This table shows the first " + rows.length + ". Everyone is on the full list in PeakAI.";
+    var title = list ? LIST[cols[0][0]] + "s for your list" : plural(kind === "export" ? exported : total, "person", "people") + (kind === "export" ? " exported" : " found");
+    view.replaceChildren(top(title, line, url));
+    if (canGet && prices) add.apply(null, [view].concat(manyLine(page)));
+    view.appendChild(table);
     if (msg) { var m = el("p", note ? "bad small" : "dim small", msg); m.style.marginTop = "12px"; if (note) m.setAttribute("role", "alert"); view.appendChild(m); }
     if (canGet && !prices && !loading) view.appendChild(button("Load prices, free", "", function () { note = ""; load(); }));
     view.appendChild(add(el("div", "end"), left, nav));
-    if (focus) app.querySelectorAll("button").forEach(function (x) { if (x.getAttribute(ARIA) === focus) x.focus(); });
+    if (focus) app.querySelectorAll("button, input").forEach(function (x) { if (x.getAttribute(ARIA) === focus) x.focus(); });
     size();
   }
 
@@ -404,7 +599,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline
   window.addEventListener("error", function () { if (!rows.length) sayOnly("This table couldn't be drawn", "The people are in Claude's written answer."); });
   var slow = setTimeout(function () {
     var w = document.getElementById("wait");
-    if (w) w.textContent = "Still searching. The people will also be in Claude's written answer.";
+    if (w) w.textContent = "Still working on it. Claude's written answer comes too.";
     size();
   }, 15000);
   if (window.ResizeObserver) new ResizeObserver(size).observe(app);
