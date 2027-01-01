@@ -618,7 +618,7 @@ export const TOOLS: ToolDef[] = [
       const r = await leadSearch(apiBase, jwt, filters, page, search_id, size);
       // For the people table. The search is already paid for, so it never fails because of this.
       await guard
-        ?.call("remember", { search_id: r.search_id, page, size, total: r.total, filters, leads: (r.leads ?? []).map((l) => ({ id: l.id, linkedin_url: l.linkedin_url })) })
+        ?.call("remember", { search_id: r.search_id, page, size, total: r.total, filters, view_url: r.view_url, leads: (r.leads ?? []).map((l) => ({ id: l.id, linkedin_url: l.linkedin_url })) })
         .catch((e) => console.error("people table: search not remembered", e));
       // Every row on this page, compacted to id/name/title/company/location.
       const leads = (r.leads ?? []).map(compactLead);

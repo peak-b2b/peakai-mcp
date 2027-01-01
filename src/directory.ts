@@ -317,7 +317,7 @@ export const DIRECTORY_INSTRUCTIONS = [
   "- People, look-alike and company searches are saved to the user's history.",
   "- Company search filters by industry, company size and keyword, not by location.",
   "- Work email is the default contact detail. Mobile numbers and personal emails are returned only when the user asks for them.",
-  "- Apps that can draw it show people search results as a table. Each work email and phone number on it has a button with its price, and the user presses it. A contact already paid for there is not charged again.",
+  "- Apps that can draw it show people search results as a table. Each work email and phone number on it has a Reveal button, the price is shown on the table, and the user presses it, for one person or for several ticked people. Bulk lookups and exports show in the same table. A contact already paid for there is not charged again.",
   "- Team usage and teammate invites work for organisation admins only. An invite changes the organisation and emails the person, and is sent only after the user has approved that address.",
   "- Reverse lookups and full profiles are not available in this version.",
 ].join("\n");

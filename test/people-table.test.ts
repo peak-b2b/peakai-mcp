@@ -55,9 +55,9 @@ describe("people table: which host has it", () => {
       const { tools } = (await rpc(profile, "tools/list")).result;
       assert.equal(tools.length, chat + 3);
       const ui = tools.filter((t: any) => t._meta);
-      assert.deepEqual(ui.map((t: any) => t.name), ["lead_search", "people_table_state", "people_table_contact", "people_table_next"]);
+      assert.deepEqual(ui.map((t: any) => t.name).sort(), ["lead_search", "export_leads", "bulk_lookup", "people_table_state", "people_table_contact", "people_table_next"].sort());
       assert.ok(ui.every((t: any) => t._meta.ui.resourceUri === PEOPLE_TABLE_URI));
-      assert.deepEqual(ui.map((t: any) => t._meta.ui.visibility), [undefined, ["app"], ["app"], ["app"]]);
+      assert.deepEqual(ui.map((t: any) => t._meta.ui.visibility), [undefined, undefined, undefined, ["app"], ["app"], ["app"]]);
       assert.deepEqual((await rpc(profile, "initialize")).result.capabilities, { tools: {}, resources: {} });
       assert.equal((await rpc(profile, "resources/list")).result.resources[0].uri, PEOPLE_TABLE_URI);
     });
@@ -480,5 +480,141 @@ describe("people table: what is kept", () => {
   });
   it("the line under the title", () => {
     assert.equal(describeFilters({ jobTitles: ["CTO", "CIO", "VP Eng"], locations: ["Pune"], seniorityLevelIds: ["310"] }), "CTO, CIO +1 · Pune");
+  });
+});
+
+describe("people table: several ticked people, one press", () => {
+  const many = (s: any, at: number[], type: string, price_shown: number, ctx?: any) =>
+    call("people_table_contact", { search_id: s.search_id, lead_ids: at.map((i) => s.leads[i].id), type, price_shown }, ctx);
+  const values = (r: any) => r.structuredContent.results.map((x: any) => x.value ?? x.error?.code ?? null);
+
+  it("each found contact is charged once, a miss is free", async () => {
+    const s = await search();
+    const r = await many(s, [0, 2, 3, 4], "work_email", 1);
+    assert.deepEqual(values(r), ["nila@example.com", "tess@example.com", null, "priti@example.com"]);
+    assert.equal(only("work_email"), 3);
+    assert.equal(r.structuredContent.credits, 92);
+    assert.match(r.structuredContent.message, /3 of 4 found/);
+  });
+  it("the same press three times at once, and ids given twice", async () => {
+    const s = await search();
+    await Promise.all([1, 2, 3].map(() => many(s, [0, 2, 4, 0], "phone_no", 5)));
+    assert.equal(only("phone_no"), 3);
+    assert.equal((await many(s, [0, 2, 4, 0], "phone_no", 5)).structuredContent.results.length, 3);
+  });
+  it("a single press in the middle of a bulk press", async () => {
+    const s = await search();
+    const bulk = many(s, [0, 2, 4], "phone_no", 5);
+    const [one, r] = await Promise.all([press(s, 2, "phone_no", 5), bulk]);
+    assert.equal(only("phone_no"), 3);
+    assert.equal(one.structuredContent.value, r.structuredContent.results[1].value);
+  });
+  it("people already paid for come back free", async () => {
+    const s = await search();
+    await press(s, 0, "work_email", 1);
+    await many(s, [0, 2], "work_email", 1);
+    assert.equal(only("work_email"), 2);
+  });
+  it("credits run out partway: what was found is kept, nothing goes below zero, the rest is free", async () => {
+    backend.credits = 7; // 2 left after the search
+    const s = await search();
+    const r = await many(s, [0, 2, 4, 5, 6], "work_email", 1);
+    assert.equal(backend.credits, 0);
+    assert.equal(only("work_email"), 2);
+    assert.equal(values(r).filter((v: string) => v.includes("@")).length, 2);
+    assert.equal(values(r).filter((v: string) => v === "out_of_credits").length, 3);
+    backend.credits = 10;
+    await many(s, [0, 2, 4, 5, 6], "work_email", 1);
+    assert.equal(only("work_email"), 5);
+  });
+  it("emails then phones for the same people, and credits run out in the phones: everything found stays, charged once", async () => {
+    backend.credits = 5 + 2 + 7; // the search, two emails, one phone and a bit
+    const s = await search();
+    await many(s, [0, 2], "work_email", 1);
+    const r = await many(s, [0, 2], "phone_no", 5);
+    assert.deepEqual([only("work_email"), only("phone_no"), backend.credits], [2, 1, 2]);
+    assert.equal(values(r).filter((v: string) => v === "out_of_credits").length, 1);
+    assert.equal(Object.keys((await state(s)).structuredContent.contacts).length, 3);
+    backend.credits = 50;
+    await Promise.all([many(s, [0, 2], "work_email", 1), many(s, [0, 2], "phone_no", 5), many(s, [0, 2], "phone_no", 5)]);
+    assert.deepEqual([only("work_email"), only("phone_no")], [2, 2]);
+  });
+  it("one answer lost partway: the others arrive, and pressing again never pays again", async () => {
+    const s = await search();
+    backend.trouble = (p, b) => (p === "/mcp/search-enrich" && b.lead_id === s.leads[2].id ? "drop" : undefined);
+    const r = await many(s, [0, 2, 4], "phone_no", 5);
+    assert.equal(values(r)[1], "unsure");
+    assert.equal(only("phone_no"), 3);
+    backend.trouble = () => undefined;
+    assert.ok(values(await many(s, [0, 2, 4], "phone_no", 5)).every((v: string) => /555-01/.test(v)));
+    assert.equal(only("phone_no"), 3);
+  });
+  it("the whole answer is lost after the charge: the table gets everything back free", async () => {
+    const s = await search();
+    await many(s, [0, 2, 4], "phone_no", 5); // the app never saw this answer
+    const before = backend.spent;
+    assert.equal(Object.keys((await state(s)).structuredContent.contacts).length, 3);
+    await many(s, [0, 2, 4], "phone_no", 5);
+    assert.equal(backend.spent, before);
+  });
+  it("one person can't be opened: free, and the others still arrive", async () => {
+    const s = await search();
+    backend.trouble = (p, b) => (p === "/mcp/search-enrich" && b.lead_id === s.leads[2].id ? 422 : undefined);
+    const r = await many(s, [0, 2, 4], "work_email", 1);
+    assert.match(r.structuredContent.results[1].error.message, /No credits were/);
+    assert.equal(only("work_email"), 2);
+  });
+  it("a changed price stops all of them, free", async () => {
+    const s = await search();
+    const before = backend.spent;
+    backend.prices.phone_no = 9;
+    assert.ok(values(await many(s, [0, 2], "phone_no", 5)).every((v: string) => v === "price_changed"));
+    assert.equal(backend.spent, before);
+  });
+  it("bad lists are refused before any look-up, and unlimited accounts stay refused", async () => {
+    const s = await search();
+    const before = backend.calls.length;
+    for (const lead_ids of [[], "x", ["nope"], Array.from({ length: 11 }, () => s.leads[0].id)]) {
+      assert.ok((await call("people_table_contact", { search_id: s.search_id, lead_ids, type: "work_email", price_shown: 1 })).isError);
+    }
+    assert.ok((await call("people_table_contact", { search_id: s.search_id, type: "work_email", price_shown: 1 })).isError);
+    assert.equal(backend.calls.length, before);
+    backend.unlimited = true;
+    assert.match((await many(s, [0], "work_email", 1)).structuredContent.results[0].error.message, /unlimited plan/);
+  });
+  it("another user's people can't be had in bulk either", async () => {
+    const s = await search();
+    await many(s, [0, 2], "work_email", 1);
+    const bad = { ...caller, jwt: token("user-1", true) };
+    assert.doesNotMatch(JSON.stringify(await many(s, [0, 2], "work_email", 1, { ...bad, guard: guard(bad) })), /@example/);
+  });
+});
+
+describe("people table: a pasted list and an export", () => {
+  const urls = ["https://www.linkedin.com/in/jane-sample", "https://in.linkedin.com/in/jane-sample/", "https://www.linkedin.com/in/joe-sample"];
+  it("bulk_lookup: same text and same charge as without the table", async () => {
+    const a = await call("bulk_lookup", { type: "work_email", profile_urls: urls }, caller);
+    const charged = backend.spent;
+    backend = new FakeBackend();
+    globalThis.fetch = backend.fetch as typeof fetch;
+    assert.deepEqual(await call("bulk_lookup", { type: "work_email", profile_urls: urls }), a);
+    assert.deepEqual(Object.keys(a), ["content"]);
+    assert.equal(backend.spent, charged);
+    assert.equal(charged, 2);
+  });
+  it("export_leads: the table gets exactly the exported people, with their contacts, free", async () => {
+    const s = await search();
+    const ids = [s.leads[4].id, s.leads[0].id];
+    const r = await call("export_leads", { search_id: s.search_id, lead_ids: ids, types: ["work_email"] });
+    assert.deepEqual(Object.keys(r), ["content"]);
+    const before = backend.spent;
+    const st = (await call("people_table_state", { search_id: s.search_id, lead_ids: ids, only: true })).structuredContent;
+    assert.deepEqual(st.people.map((p: any) => p.name), ["Priti Fakenham", "Nila Sampleton"]);
+    assert.equal(st.contacts[`${ids[1]}:work_email`], "nila@example.com");
+    assert.deepEqual([st.total, st.next], [2, null]);
+    assert.match(st.view_url, /search-view/);
+    // A press afterwards doesn't pay for what the export found.
+    await call("people_table_contact", { search_id: s.search_id, lead_ids: ids, type: "work_email", price_shown: 1 });
+    assert.equal(backend.spent, before);
   });
 });
