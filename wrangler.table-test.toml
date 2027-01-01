@@ -1,0 +1,8 @@
+# The people table test, as its own worker. Invented people, no sign-in, no
+# secrets, no backend. `npm run deploy` and merges to main never use this file.
+#   put online:  npx wrangler deploy -c wrangler.table-test.toml
+#   take down:   npx wrangler delete -c wrangler.table-test.toml
+name = "peakai-mcp-table-test"
+main = "src/table-test.ts"
+compatibility_date = "2026-04-01"
+workers_dev = true

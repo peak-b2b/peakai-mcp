@@ -1,9 +1,27 @@
 import { TOOLS, TOOLS_BY_NAME, type ToolDef } from "./tools";
 import { DIRECTORY_INSTRUCTIONS, DIRECTORY_TOOLS, DIRECTORY_TOOLS_BY_NAME } from "./directory";
-
-/** full: all 18 tools (custom connector). directory: the listed version. */
-export type Profile = "full" | "directory";
+import {
+  TABLE_TEST_INSTRUCTIONS,
+  TABLE_TEST_TOOLS,
+  TABLE_TEST_TOOLS_BY_NAME,
+  TableError,
+  UI_RESOURCES,
+  type UiFields,
+} from "./people-table";
 import { COMMIT, VERSION } from "./version";
+
+/**
+ * full: all 18 tools (custom connector). directory: the listed version.
+ * table-test: invented people only, served by src/table-test.ts and by no live host.
+ */
+export type Profile = "full" | "directory" | "table-test";
+
+type AnyTool = ToolDef & Partial<UiFields>;
+const PROFILES: Record<Profile, { tools: AnyTool[]; byName: Map<string, AnyTool>; instructions: () => string }> = {
+  full: { tools: TOOLS, byName: TOOLS_BY_NAME, instructions: () => SERVER_INSTRUCTIONS },
+  directory: { tools: DIRECTORY_TOOLS, byName: DIRECTORY_TOOLS_BY_NAME, instructions: () => DIRECTORY_INSTRUCTIONS },
+  "table-test": { tools: TABLE_TEST_TOOLS, byName: TABLE_TEST_TOOLS_BY_NAME, instructions: () => TABLE_TEST_INSTRUCTIONS },
+};
 
 // Server-level guidance surfaced to the connecting agent on `initialize`.
 // This is the single highest-leverage place to shape how the model uses the
@@ -53,9 +71,9 @@ export async function handleMcp(
   ctx: { jwt: string; apiBase: string },
   profile: Profile = "full",
 ): Promise<unknown> {
-  const tools: ToolDef[] = profile === "directory" ? DIRECTORY_TOOLS : TOOLS;
-  const toolsByName = profile === "directory" ? DIRECTORY_TOOLS_BY_NAME : TOOLS_BY_NAME;
-  const instructions = profile === "directory" ? DIRECTORY_INSTRUCTIONS : SERVER_INSTRUCTIONS;
+  const { tools, byName: toolsByName, instructions } = PROFILES[profile];
+  // Screens (ui:// pages). The live hosts have none, so they answer as before.
+  const resources = profile === "table-test" ? UI_RESOURCES : [];
   if (!req || typeof req !== "object" || Array.isArray(req) || typeof req.method !== "string") {
     return err((req as any)?.id ?? null, -32600, "Invalid request: send one JSON-RPC 2.0 object with a method.");
   }
@@ -65,9 +83,9 @@ export async function handleMcp(
     case "initialize":
       return ok(id, {
         protocolVersion: "2025-06-18",
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, ...(resources.length ? { resources: {} } : {}) },
         serverInfo: { name: "peakai-mcp", version: `${VERSION}+${COMMIT}` },
-        instructions,
+        instructions: instructions(),
       });
 
     case "notifications/initialized":
@@ -82,7 +100,7 @@ export async function handleMcp(
           // Full list: every description opens with free or credits. Directory
           // descriptions already say it in their own words.
           description:
-            profile === "directory" ? t.description : (t.free ? "Free: uses no credits. " : "Uses credits. ") + t.description,
+            profile !== "full" ? t.description : (t.free ? "Free: uses no credits. " : "Uses credits. ") + t.description,
           inputSchema: t.inputSchema,
           annotations: {
             title: t.title,
@@ -96,8 +114,21 @@ export async function handleMcp(
             // Every tool reaches outside data (people, companies, contacts).
             openWorldHint: true,
           },
+          // The page that draws this tool's result. The flat key is the older spelling.
+          ...(t.ui ? { _meta: { ui: t.ui, "ui/resourceUri": t.ui.resourceUri } } : {}),
         })),
       });
+
+    case "resources/list":
+      if (!resources.length) return err(id, -32601, `Method not found: ${method}`);
+      return ok(id, { resources: resources.map(({ text: _text, ...r }) => r) });
+
+    case "resources/read": {
+      if (!resources.length) return err(id, -32601, `Method not found: ${method}`);
+      const r = resources.find((x) => x.uri === params?.uri);
+      if (!r) return err(id, -32002, `Resource not found: ${params?.uri}`);
+      return ok(id, { contents: [{ uri: r.uri, mimeType: r.mimeType, text: r.text, _meta: r._meta }] });
+    }
 
     case "tools/call": {
       const name = params?.name as string;
@@ -107,12 +138,15 @@ export async function handleMcp(
       try {
         const data = await tool.run(args, ctx);
         return ok(id, {
+          // The full answer as text, for apps that can't draw a screen.
           content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+          ...(tool.ui ? { structuredContent: data } : {}),
         });
       } catch (e: any) {
         return ok(id, {
           content: [{ type: "text", text: `Error: ${e?.message ?? String(e)}` }],
           isError: true,
+          ...(e instanceof TableError ? { structuredContent: e.structured } : {}),
         });
       }
     }
