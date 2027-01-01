@@ -81,13 +81,15 @@ export function mapBackendError(status: number, body: string, ctx: ErrorContext 
 /** Backend code for an account whose plan doesn't include MCP (the unlimited plan). */
 export const MCP_NOT_IN_PLAN = "MCP_NOT_IN_PLAN";
 
-/** A failed backend call. `code` is set only when callers need to act on it. */
+/** A failed backend call. `code` is set only when callers need to act on it. `status` is the HTTP status it came with. */
 export class BackendError extends Error {
   code?: string;
-  constructor(message: string, code?: string) {
+  status?: number;
+  constructor(message: string, code?: string, status?: number) {
     super(message);
     this.name = "BackendError";
     this.code = code;
+    this.status = status;
   }
 }
 
@@ -106,9 +108,9 @@ async function backendError(res: Response, ctx: ErrorContext = "other"): Promise
   }
   if (parsed?.code === MCP_NOT_IN_PLAN) {
     const text = typeof parsed.error === "string" ? parsed.error.trim() : "";
-    return new BackendError(text || "MCP isn't part of your PeakAI plan. No credits were used.", MCP_NOT_IN_PLAN);
+    return new BackendError(text || "MCP isn't part of your PeakAI plan. No credits were used.", MCP_NOT_IN_PLAN, res.status);
   }
-  return new BackendError(mapBackendError(res.status, body, ctx));
+  return new BackendError(mapBackendError(res.status, body, ctx), undefined, res.status);
 }
 
 export async function callExtractor(
@@ -216,6 +218,7 @@ export interface LeadSearchResult {
   leads: Array<Record<string, unknown>>;
   result_cap?: number;
   ignored_filters?: unknown;
+  credits_charged?: number;
 }
 
 export interface CompanySearchFilters {
@@ -317,6 +320,32 @@ export async function getSearches(
   });
   if (!res.ok) throw await backendError(res);
   return (await res.json()) as { searches: SearchSummary[]; total: number };
+}
+
+/** One person of a saved search, with only the contacts this user already paid for. */
+export interface SavedLead {
+  id: string;
+  name: string | null;
+  title: string | null;
+  company: string | null;
+  location: string | null;
+  linkedin_url: string | null;
+  /** "exported" once the people search itself was paid for. */
+  status: string;
+  created_at: string;
+  phone_no: string[] | null;
+  email: string[] | null;
+  work_email: string[] | null;
+}
+
+/** GET /mcp/searches/:id — FREE. One search of this user: its people and the contacts already paid for. */
+export async function getSearch(apiBase: string, jwt: string, searchId: string): Promise<{ leads: SavedLead[] }> {
+  const res = await fetch(`${apiBase}/mcp/searches/${searchId}`, {
+    headers: { Authorization: `Bearer ${jwt}`, "Content-Type": "application/json" },
+  });
+  if (!res.ok) throw await backendError(res, "search");
+  const data = (await res.json()) as { leads?: SavedLead[] };
+  return { leads: data.leads ?? [] };
 }
 
 /**

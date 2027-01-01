@@ -28,6 +28,19 @@ binding = "SESSIONS"
 id = "43340ab514934ae1b33de9b1290cd98a"
 preview_id = "86efdad3cf734466a56fc008eca6763c"
 
+# One small object per user, for the people table: it makes sure a contact or a
+# page is paid for once, however often or fast a button is pressed
+# (src/people-guard.ts). `npm run deploy` creates it the first time.
+# Once it is live, don't remove the PeopleGuard class without a
+# deleted_classes migration, or the deploy is refused.
+[[durable_objects.bindings]]
+name = "PEOPLE_GUARD"
+class_name = "PeopleGuard"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PeopleGuard"]
+
 [vars]
 PEAKAI_API_BASE = "https://build.thepeakai.com"
 STUDIO_BASE = "https://studio.thepeakai.com"

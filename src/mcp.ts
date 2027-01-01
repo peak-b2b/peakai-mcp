@@ -1,9 +1,25 @@
-import { TOOLS, TOOLS_BY_NAME, type ToolDef } from "./tools";
+import { TOOLS, type ToolContext, type ToolDef } from "./tools";
 import { DIRECTORY_INSTRUCTIONS, DIRECTORY_TOOLS, DIRECTORY_TOOLS_BY_NAME } from "./directory";
-
-/** full: all 18 tools (custom connector). directory: the listed version. */
-export type Profile = "full" | "directory";
+import { PEOPLE_TABLE_TOOLS, PEOPLE_TABLE_URI, UI_RESOURCES, type UiFields } from "./people-table";
+import { TableError } from "./people-guard";
 import { COMMIT, VERSION } from "./version";
+
+/**
+ * full: all 18 tools plus the people table (custom connector).
+ * directory: the listed version, without the table.
+ */
+export type Profile = "full" | "directory";
+
+type AnyTool = ToolDef & Partial<UiFields>;
+// lead_search also draws the table. Only here: the directory version shares the tool, not the table.
+const FULL_TOOLS: AnyTool[] = [
+  ...TOOLS.map((t) => (t.name === "lead_search" ? { ...t, ui: { resourceUri: PEOPLE_TABLE_URI } } : t)),
+  ...PEOPLE_TABLE_TOOLS,
+];
+const PROFILES: Record<Profile, { tools: AnyTool[]; byName: Map<string, AnyTool>; instructions: () => string }> = {
+  full: { tools: FULL_TOOLS, byName: new Map(FULL_TOOLS.map((t) => [t.name, t])), instructions: () => SERVER_INSTRUCTIONS },
+  directory: { tools: DIRECTORY_TOOLS, byName: DIRECTORY_TOOLS_BY_NAME, instructions: () => DIRECTORY_INSTRUCTIONS },
+};
 
 // Server-level guidance surfaced to the connecting agent on `initialize`.
 // This is the single highest-leverage place to shape how the model uses the
@@ -24,6 +40,9 @@ const SERVER_INSTRUCTIONS = [
   "- recent_searches holds the user's past searches; reuse one to continue earlier work.",
   "- lookalike_search finds people similar to one profile the user points to.",
   "- Show the user the filters used and the credits spent.",
+  "",
+  "PEOPLE TABLE:",
+  "- Some apps draw lead_search results as a table, with a button for each work email and phone number. The user presses those themselves. Don't reveal contacts for them unless they ask.",
   "",
   "TEAM (organisation admins only):",
   "- team_usage shows credits and lookups per teammate.",
@@ -50,12 +69,12 @@ function err(id: any, code: number, message: string) {
 
 export async function handleMcp(
   req: JsonRpcReq,
-  ctx: { jwt: string; apiBase: string },
+  ctx: ToolContext,
   profile: Profile = "full",
 ): Promise<unknown> {
-  const tools: ToolDef[] = profile === "directory" ? DIRECTORY_TOOLS : TOOLS;
-  const toolsByName = profile === "directory" ? DIRECTORY_TOOLS_BY_NAME : TOOLS_BY_NAME;
-  const instructions = profile === "directory" ? DIRECTORY_INSTRUCTIONS : SERVER_INSTRUCTIONS;
+  const { tools, byName: toolsByName, instructions } = PROFILES[profile];
+  // Screens (ui:// pages). The directory version has none.
+  const resources = profile === "full" ? UI_RESOURCES : [];
   if (!req || typeof req !== "object" || Array.isArray(req) || typeof req.method !== "string") {
     return err((req as any)?.id ?? null, -32600, "Invalid request: send one JSON-RPC 2.0 object with a method.");
   }
@@ -65,9 +84,9 @@ export async function handleMcp(
     case "initialize":
       return ok(id, {
         protocolVersion: "2025-06-18",
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, ...(resources.length ? { resources: {} } : {}) },
         serverInfo: { name: "peakai-mcp", version: `${VERSION}+${COMMIT}` },
-        instructions,
+        instructions: instructions(),
       });
 
     case "notifications/initialized":
@@ -82,7 +101,7 @@ export async function handleMcp(
           // Full list: every description opens with free or credits. Directory
           // descriptions already say it in their own words.
           description:
-            profile === "directory" ? t.description : (t.free ? "Free: uses no credits. " : "Uses credits. ") + t.description,
+            profile !== "full" ? t.description : (t.free ? "Free: uses no credits. " : "Uses credits. ") + t.description,
           inputSchema: t.inputSchema,
           annotations: {
             title: t.title,
@@ -96,8 +115,21 @@ export async function handleMcp(
             // Every tool reaches outside data (people, companies, contacts).
             openWorldHint: true,
           },
+          // The page that draws this tool's result. The flat key is the older spelling.
+          ...(t.ui ? { _meta: { ui: t.ui, "ui/resourceUri": t.ui.resourceUri } } : {}),
         })),
       });
+
+    case "resources/list":
+      if (!resources.length) return err(id, -32601, `Method not found: ${method}`);
+      return ok(id, { resources: resources.map(({ text: _text, ...r }) => r) });
+
+    case "resources/read": {
+      if (!resources.length) return err(id, -32601, `Method not found: ${method}`);
+      const r = resources.find((x) => x.uri === params?.uri);
+      if (!r) return err(id, -32002, `Resource not found: ${params?.uri}`);
+      return ok(id, { contents: [{ uri: r.uri, mimeType: r.mimeType, text: r.text, _meta: r._meta }] });
+    }
 
     case "tools/call": {
       const name = params?.name as string;
@@ -107,12 +139,16 @@ export async function handleMcp(
       try {
         const data = await tool.run(args, ctx);
         return ok(id, {
+          // The full answer as text, for apps that can't draw a screen.
           content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+          // Only for the table's own buttons. lead_search answers as it always did.
+          ...(tool.ui?.visibility ? { structuredContent: data } : {}),
         });
       } catch (e: any) {
         return ok(id, {
           content: [{ type: "text", text: `Error: ${e?.message ?? String(e)}` }],
           isError: true,
+          ...(e instanceof TableError ? { structuredContent: e.structured } : {}),
         });
       }
     }

@@ -230,6 +230,14 @@ Tool calls return a structured error (MCP `isError`) with a message, e.g.:
 | Unlimited plan (MCP not included) | The backend's own text, shown as it came (code `MCP_NOT_IN_PLAN`) |
 | Bad input | `profile_url must be a linkedin.com URL` / `din is required` |
 
+## People table
+
+On `mcp.linkedinenrich.com`, apps that can draw it show `lead_search` results as a table: a button with its price for each work email and phone number, and a Next button. Apps that can't draw it get the same text as before. `mcp.thepeakai.com` doesn't have it.
+
+- `src/people-table.ts` has the three tools only the table's buttons use, `src/people-table-view.ts` is the page itself.
+- `src/people-guard.ts` makes sure a contact or a page is paid for once, however often or fast a button is pressed. It is one Durable Object per user and keeps ids, filters and look-up states for 90 days, never a name, email, phone number or sign-in.
+- To switch the table off, remove the `ui` field from `lead_search` in `src/mcp.ts`. Leave the `PeopleGuard` class in place, or the deploy is refused.
+
 ## Version check
 
 Open `https://mcp.linkedinenrich.com/healthz`. It returns the live version and git commit, e.g. `{"ok":true,"version":"2.1.1","commit":"abc1234"}`. Every update bumps the version with `npm run release:patch` (or `release:minor` / `release:major`); deploy with `npm run deploy` so the commit is filled in.
