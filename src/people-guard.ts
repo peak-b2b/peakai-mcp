@@ -77,6 +77,8 @@ interface SearchRec {
   page: number;
   size: number;
   total: number;
+  /** What the backend last said about there being more people. Left out when it isn't known. */
+  more?: boolean;
   filters: LeadSearchFilters;
   /** The search's page in PeakAI. */
   url?: string;
@@ -113,6 +115,8 @@ export interface RememberArgs {
   page: number;
   size: number;
   total: number;
+  /** The backend's has_more. */
+  more?: boolean;
   filters: LeadSearchFilters;
   view_url?: string;
   leads: Array<{ id: string; linkedin_url?: string | null }>;
@@ -169,12 +173,15 @@ export class PeopleGuardCore {
     const ids = old?.ids ?? [];
     const known = new Set(ids);
     const fresh = a.leads.filter((l) => l.id && !known.has(l.id));
+    // An earlier page asked for again says nothing about the end of the search.
+    const more = old && a.page < old.page ? old.more : a.more;
     const rec: SearchRec = {
       at,
       ids: [...ids, ...fresh.map((l) => l.id)],
       page: Math.max(old?.page ?? 0, a.page),
       size: Math.min(Math.max(1, a.size), PAGE_ROWS),
       total: a.total,
+      ...(more === undefined ? {} : { more }),
       filters: a.filters,
       ...((a.view_url ?? old?.url) ? { url: a.view_url ?? old?.url } : {}),
     };
@@ -208,6 +215,7 @@ export class PeopleGuardCore {
       view_url: rec?.url ?? null,
       total: a.only ? ids.length : (rec?.total ?? null),
       next: a.only ? null : nextOf(rec),
+      ended: !a.only && rec !== undefined && !nextOf(rec),
       ...(await this.view(pick(saved, ids))),
     };
   }
@@ -499,7 +507,8 @@ export class PeopleGuardCore {
         const known = new Set(rec.ids);
         const lost = saved.filter((l) => l.status === "exported" && !known.has(l.id) && Date.parse(l.created_at) >= since).slice(0, PAGE_ROWS);
         if (lost.length) {
-          const { paging: _paging, ...rest } = rec;
+          // Whether anyone is left was in the lost answer, so that isn't known any more.
+          const { paging: _paging, more: _more, ...rest } = rec;
           rec = { ...rest, ids: [...rec.ids, ...lost.map((l) => l.id)], page: rec.page + 1 };
           const entries: Record<string, unknown> = { [`s:${a.search_id}`]: rec };
           for (const l of lost) entries[`l:${l.id}`] = { at: this.now(), sid: a.search_id } satisfies LeadRec;
@@ -516,6 +525,7 @@ export class PeopleGuardCore {
         search_id: a.search_id,
         credits_charged: charged,
         next: nextOf(r),
+        ended: !nextOf(r),
         total: r.total,
         ...((await this.money(c).catch(() => null)) ?? {}),
         ...(await this.view(rows)),
@@ -549,7 +559,7 @@ export class PeopleGuardCore {
         throw new TableError("unsure", "The next people didn't arrive, and they may have been charged. Try again in a few minutes. They are never charged twice.");
       }
       const leads = (r.leads ?? []) as Array<{ id: string; linkedin_url?: string | null }>;
-      await this.remember({ search_id: a.search_id, page: rec.page + 1, size: rec.size, total: r.total ?? rec.total, filters: rec.filters, leads });
+      await this.remember({ search_id: a.search_id, page: rec.page + 1, size: rec.size, total: r.total ?? rec.total, more: r.has_more, filters: rec.filters, leads });
       const after = (await this.store.get<SearchRec>(`s:${a.search_id}`))!;
       const rows = (r.leads ?? []).map((l) => ({ ...l, phone_no: null, email: null, work_email: null }) as unknown as SavedLead);
       return answer(r.credits_charged ?? priceOfRows(rows.length), rows, after);
@@ -576,11 +586,16 @@ const alreadyPaid = (row: SavedLead, type: ContactType) =>
 
 const withNoCharge = (m: string) => (/no credits were/i.test(m) ? m : `${m.replace(/\.?$/, ".")} No credits were used.`);
 
+/**
+ * The Next button: how many people at most, and what they cost at most. The
+ * backend goes on from the first person this search hasn't shown, so what is
+ * left is counted from the people shown, not from the page number.
+ */
 function nextOf(rec: SearchRec | undefined): { rows: number; cost: number } | null {
-  if (!rec || rec.page >= MAX_PAGE) return null;
-  // One page at the backend is 25 people, whatever number of them was asked for.
-  const left = rec.total - rec.page * PAGE_ROWS;
-  const rows = Math.min(rec.size, left);
+  if (!rec || rec.more === false || rec.page >= MAX_PAGE) return null;
+  const left = rec.total - rec.ids.length;
+  // The total can move between pages. When the backend says there are more, there are.
+  const rows = left > 0 || !rec.more ? Math.min(rec.size, left) : rec.size;
   return rows > 0 ? { rows, cost: priceOfRows(rows) } : null;
 }
 

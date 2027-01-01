@@ -569,7 +569,7 @@ export const TOOLS: ToolDef[] = [
     description:
       "Find PEOPLE by filters (job titles, seniority, function, companies, locations, industries, company headcount). Returns DISCOVERY rows — name, title, company, location — NOT phone/email. " +
       "PAID: charges ceil(rows returned × 0.5) credits (1 row = 1, 10 rows = 5, 25 rows = 13). `size` defaults to 10 (= 5 credits). No daily limit on credit plans. " +
-      "Returns up to 25 rows per call. For more, call again with the same search_id and page+1. " +
+      "Returns up to 25 rows per call. For more, call again with the same search_id, filters and page+1. " +
       "To get CONTACTS, reveal separately afterwards (lead_enrich for one, export_leads for many) — priced per contact. " +
       "Because discovery bills, get filters right FIRST (preparation is free): (1) for industry/seniority/function/headcount, call search_filters for exact values; (2) recall recent_searches to reuse targeting; (3) then run lead_search. " +
       "COST CONTROL: keep size small (default 10). Raise only on request, and state the cost first for anything large (e.g. 25 rows = 13 credits). Use get_balance if a search may exceed credits. " +
@@ -603,7 +603,7 @@ export const TOOLS: ToolDef[] = [
           },
         },
         size: { type: "number", description: "How many rows to return and bill (0.5 credit each, total rounded up). Default 10. At most 25 rows come back per call. Keep small; raise only on request and disclose cost first." },
-        page: { type: "number", description: "1-based page number. Default 1. To pull the next batch, keep search_id and increment this." },
+        page: { type: "number", description: "1-based page number. Default 1. For the next people, add 1 and send the same search_id and filters. Without the search_id a new search starts and some people are skipped." },
         search_id: { type: "string", description: "Reuse a search_id from a prior call to continue the same search instead of starting over." },
       },
       required: ["filters"],
@@ -618,12 +618,13 @@ export const TOOLS: ToolDef[] = [
       const r = await leadSearch(apiBase, jwt, filters, page, search_id, size);
       // For the people table. The search is already paid for, so it never fails because of this.
       await guard
-        ?.call("remember", { search_id: r.search_id, page, size, total: r.total, filters, view_url: r.view_url, leads: (r.leads ?? []).map((l) => ({ id: l.id, linkedin_url: l.linkedin_url })) })
+        ?.call("remember", { search_id: r.search_id, page, size, total: r.total, more: r.has_more, filters, view_url: r.view_url, leads: (r.leads ?? []).map((l) => ({ id: l.id, linkedin_url: l.linkedin_url })) })
         .catch((e) => console.error("people table: search not remembered", e));
       // Every row on this page, compacted to id/name/title/company/location.
       const leads = (r.leads ?? []).map(compactLead);
       return {
-        message: `Found ${r.count} of ${r.total} (discovery, no contacts). Charged ${Math.ceil(r.count * 0.5)} credits (ceil of 0.5/row). Reveal contacts separately. Verify: ${r.view_url}`,
+        // A page asked for again comes back free, so the backend's own number is used.
+        message: `Found ${r.count} of ${r.total} (discovery, no contacts). Charged ${r.credits_charged ?? Math.ceil(r.count * 0.5)} credits (ceil of 0.5/row; a page you already have is free). Reveal contacts separately. Verify: ${r.view_url}`,
         search_id: r.search_id,
         page,
         size,
@@ -639,7 +640,7 @@ export const TOOLS: ToolDef[] = [
         note:
           "Discovery rows (id/name/title/company/location) — no contacts yet. All rows on this page are in `leads`. " +
           "Reveal contacts: lead_enrich(lead_id, types) for one, export_leads(search_id, lead_ids, types) for many. " +
-          (r.total > r.count ? "More rows: reuse search_id with page+1 (up to 25 rows per call)." : ""),
+          ((r.has_more ?? r.total > r.count) ? "More rows: reuse search_id with page+1 (up to 25 rows per call)." : ""),
       };
     },
   },

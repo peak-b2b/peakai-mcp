@@ -372,15 +372,96 @@ describe("people table: the next people are charged once", () => {
     assert.equal(backend.spent, 10);
   });
   it("the button's number and price are the most it can cost", async () => {
-    backend.total = 28;
+    backend.total = 13;
     const s = await search();
     const st = (await state(s)).structuredContent;
-    assert.deepEqual(st.next, { rows: 3, cost: 2 });
+    assert.deepEqual([st.next, st.ended], [{ rows: 3, cost: 2 }, false]);
     assert.equal((await nextPage(s, lastId(s), 5)).structuredContent.error.code, "price_changed");
     const r = (await nextPage(s, lastId(s), 2)).structuredContent;
     assert.equal(r.people.length, 3);
     assert.equal(r.credits_charged, 2);
-    assert.equal(r.next, null);
+    assert.deepEqual([r.next, r.ended], [null, true]);
+  });
+  /** Presses Next until it is gone. Returns everyone's place in the search, and the prices on the button. */
+  async function toTheEnd(s: any) {
+    const prices: number[] = [];
+    let last = lastId(s);
+    let next = (await state(s)).structuredContent.next;
+    while (next) {
+      assert.ok(prices.length < 30, "Next never ends");
+      prices.push(next.cost);
+      const r = (await nextPage(s, last, next.cost)).structuredContent;
+      assert.equal(r.error, undefined);
+      assert.ok(r.people.length <= next.rows && r.credits_charged <= next.cost);
+      last = r.people.at(-1)?.id ?? last;
+      next = r.next;
+    }
+    const st = (await state(s)).structuredContent;
+    assert.equal(st.ended, true);
+    return { who: st.people.map((p: any) => backend.rows.find((r) => r.id === p.id)!.who), prices };
+  }
+  for (const total of [18, 30, 60, 240]) {
+    it(`${total} found, 10 at a time: Next shows everyone once, in order, and stops`, async () => {
+      backend.total = total;
+      backend.credits = 500;
+      const { who, prices } = await toTheEnd(await search());
+      assert.deepEqual(who, Array.from({ length: total }, (_, i) => i));
+      assert.equal(prices.length, Math.ceil(total / 10) - 1);
+      assert.equal(backend.spent, total / 2);
+    });
+  }
+  it("people the filters leave out: short pages, and Next ends when the backend says so", async () => {
+    backend.total = 60;
+    backend.hidden = (w) => w >= 12 && w < 57;
+    const s = await search();
+    const { who } = await toTheEnd(s);
+    assert.deepEqual(who, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 57, 58, 59]);
+    // 10 people, then 2, then 3, each rounded up.
+    assert.equal(backend.spent, 5 + 1 + 2);
+  });
+  it("a page with no one new is free, and Next goes on after it", async () => {
+    backend.total = 100;
+    backend.hidden = (w) => w >= 10 && w < 80;
+    const s = await search();
+    const r = (await nextPage(s, lastId(s))).structuredContent;
+    assert.deepEqual([r.people.length, r.credits_charged, r.ended], [0, 0, false]);
+    const r2 = (await nextPage(s, lastId(s))).structuredContent;
+    assert.equal(backend.rows.find((x) => x.id === r2.people[0].id)!.who, 80);
+  });
+  it("a search from before this version has no end written down: Next goes by the total", async () => {
+    backend.total = 60;
+    const s = await search();
+    delete (store.map.get(`s:${s.search_id}`) as any).more;
+    assert.deepEqual((await state(s)).structuredContent.next, { rows: 10, cost: 5 });
+  });
+  it("the first page asked for again in the chat: free, says so, and Next stays ended", async () => {
+    backend.total = 18;
+    const s = await search();
+    await toTheEnd(s);
+    const spent = backend.spent;
+    const again = await search({ search_id: s.search_id, page: 1 });
+    assert.deepEqual(again.lead_ids, s.lead_ids);
+    assert.match(again.message, /Charged 0 credits/);
+    assert.equal(backend.spent, spent);
+    assert.deepEqual([(await state(s)).structuredContent.next, (await state(s)).structuredContent.ended], [null, true]);
+  });
+  it("not enough credits for the next people: nobody is skipped after topping up", async () => {
+    const s = await search();
+    backend.credits = 5;
+    backend.trouble = (p) => { if (p === "/mcp/lead-search") backend.credits = 1; return undefined; };
+    assert.equal((await nextPage(s, lastId(s))).structuredContent.error.code, "out_of_credits");
+    backend.trouble = () => undefined;
+    backend.credits = 50;
+    const r = (await nextPage(s, lastId(s))).structuredContent;
+    assert.deepEqual(r.people.map((p: any) => backend.rows.find((x) => x.id === p.id)!.who), [10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+  });
+  it("the chat's note offers more rows only while there are some", async () => {
+    backend.total = 18;
+    const s = await search();
+    assert.match(s.note, /same search_id|reuse search_id/);
+    const p2 = await search({ search_id: s.search_id, page: 2 });
+    assert.equal(p2.count, 8);
+    assert.doesNotMatch(p2.note, /More rows/);
   });
   it("the chat asking for the next page in words counts too", async () => {
     const s = await search();

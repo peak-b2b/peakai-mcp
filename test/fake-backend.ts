@@ -1,6 +1,7 @@
 // A stand-in for peakai-backend that charges the way the real one does (read
-// from its code, d1e2a88): a personal account pays again for a repeated
-// look-up, and calls at the same moment are all charged. Everybody is invented.
+// from its code, 45d5dcc): a personal account pays again for a repeated
+// look-up, and calls at the same moment are all charged. The next page of a
+// search goes on from the first person not shown. Everybody is invented.
 
 const PEOPLE: Array<[string, string, string, string]> = [
   ["Nila Sampleton", "Head of Sales", "Example Foods", "Bengaluru, India"],
@@ -31,6 +32,10 @@ export class FakeBackend {
   /** How long a look-up or search takes. */
   delay = 20;
   rows: Row[] = [];
+  /** What each search call showed. */
+  pages: Array<{ sid: string; filters: string; page: number; limit: number; rows: Row[]; next: number; more: boolean }> = [];
+  /** People the backend's own filters leave out. They still count in the total. */
+  hidden: (who: number) => boolean = () => false;
   /** Every charge, in order. */
   charges: Array<{ what: string; amount: number }> = [];
   /** Settled look-ups: `${row}:${type}`. */
@@ -89,21 +94,45 @@ export class FakeBackend {
     }
     if (path === "/mcp/lead-search") {
       const sid = body.search_id ?? crypto.randomUUID();
-      const from = (body.page - 1) * 25;
-      let who = Array.from({ length: Math.max(0, Math.min(25, this.total - from)) }, (_, i) => from + i).slice(0, body.limit ?? 10);
+      const filters = JSON.stringify(body.filters);
+      const limit = Math.min(25, body.limit ?? 10);
+      // Read before the wait, so two calls at the same moment get, and pay for, the same people.
+      const before = this.rows.filter((r) => r.sid === sid);
+      const seen = new Set(before.map((r) => r.who));
+      const notes = this.pages.filter((p) => p.sid === sid && p.filters === filters);
       await wait();
-      const seen = new Set(this.rows.filter((r) => r.sid === sid).map((r) => r.who));
-      who = who.filter((w) => !seen.has(w));
+      const reply = (rows: Row[], cost: number, more: boolean) =>
+        json({
+          search_id: sid, total: this.total, count: rows.length, has_more: more, credits_charged: cost, view_url: `https://build.thepeakai.com/search-view/${sid}`,
+          leads: rows.map((r) => ({ id: r.id, linkedin_url: `https://www.linkedin.com/in/ACwAA${r.who}`, ...this.person(r.who), status: "listed" })),
+        });
+      const same = notes.find((p) => p.page === body.page && p.rows.length && p.limit >= limit);
+      if (same) return reply(same.rows.slice(0, limit), 0, same.more);
+
+      // Vendor pages of 25. Goes on from the first person not shown, over two of them at most.
+      const plain = limit === 25 && notes.every((p) => p.limit === 25);
+      let at = plain || !before.length ? body.page : notes.length ? notes.at(-1)!.next : Math.floor(before.length / 25) + 1;
+      const who: number[] = [];
+      let more = false;
+      for (let reads = 1; ; reads++) {
+        const page = Array.from({ length: Math.max(0, Math.min(25, this.total - (at - 1) * 25)) }, (_, i) => (at - 1) * 25 + i);
+        const unseen = page.filter((w) => !this.hidden(w) && !seen.has(w));
+        const take = unseen.slice(0, limit - who.length);
+        who.push(...take);
+        if (unseen.length > take.length) { more = true; break; }
+        more = this.total > at * 25;
+        at++;
+        if (!more || plain || !before.length || reads === 2 || who.length === limit) break;
+      }
       const fresh = who.map((w): Row => ({ id: crypto.randomUUID(), sid, who: w, status: "listed", created_at: new Date(this.now() + this.n++).toISOString(), vanity: null, linked: false }));
       const cost = Math.ceil(fresh.length * 0.5);
-      this.rows.push(...fresh);
+      // Refused for lack of credits: these people were never shown, so the next try finds them again.
       if (cost > this.credits) return json({ error: "Not enough credits. Please recharge." }, 402);
+      this.rows.push(...fresh);
+      this.pages.push({ sid, filters, page: body.page, limit, rows: fresh, next: at, more });
       if (cost) this.charge("search", cost);
       fresh.forEach((r) => (r.status = "exported"));
-      return json({
-        search_id: sid, total: this.total, count: fresh.length, credits_charged: cost, view_url: `https://build.thepeakai.com/search-view/${sid}`,
-        leads: fresh.map((r) => ({ id: r.id, linkedin_url: `https://www.linkedin.com/in/ACwAA${r.who}`, ...this.person(r.who), status: "listed" })),
-      });
+      return reply(fresh, cost, more);
     }
     if (path.startsWith("/mcp/searches/")) {
       const rows = this.rows.filter((r) => r.sid === path.split("/").pop());
